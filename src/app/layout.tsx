@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, Noto_Sans_Telugu } from "next/font/google";
+import { Inter } from "next/font/google";
 import { MotionConfig } from "motion/react";
 import { AppProvider } from "@/context/app-context";
 import { AppShell } from "@/components/app-shell";
@@ -12,13 +12,6 @@ export const dynamic = "force-dynamic";
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
-  display: "swap",
-});
-
-const notoSansTelugu = Noto_Sans_Telugu({
-  subsets: ["telugu"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-telugu",
   display: "swap",
 });
 
@@ -53,7 +46,7 @@ export default async function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${notoSansTelugu.variable}`}
+      className={inter.variable}
     >
       <body className="font-sans">
         <PwaRegister />

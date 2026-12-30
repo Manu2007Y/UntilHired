@@ -5,9 +5,11 @@ import { getSupabaseServer } from "@/lib/supabase-server";
 import {
   clearSessionCookie,
   ensureFirstAdminSeeded,
+  getSessionUser,
   setSessionCookie,
 } from "@/lib/session";
-import type { SampleUser } from "@/types";
+import { normalizeUsername } from "@/lib/utils";
+import type { Language, SampleUser } from "@/types";
 
 const LoginSchema = z.object({
   username: z.string().trim().min(1, "Please enter your username"),
@@ -28,7 +30,7 @@ export async function loginAction(rawUsername: string): Promise<LoginResult> {
     };
   }
 
-  const normalized = parsed.data.username.toLowerCase();
+  const normalized = normalizeUsername(parsed.data.username);
 
   try {
     await ensureFirstAdminSeeded();
@@ -36,7 +38,7 @@ export async function loginAction(rawUsername: string): Promise<LoginResult> {
     const supabase = getSupabaseServer();
     const { data, error } = await supabase
       .from("users")
-      .select("id, username, display_name, role")
+      .select("id, username, display_name, role, preferred_language")
       .ilike("username", normalized)
       .maybeSingle();
 
@@ -61,6 +63,7 @@ export async function loginAction(rawUsername: string): Promise<LoginResult> {
         username: data.username,
         displayName: data.display_name,
         role: data.role === "admin" ? "admin" : "user",
+        preferredLanguage: data.preferred_language === "en" ? "en" : "te",
       },
     };
   } catch (err) {
@@ -81,4 +84,29 @@ export async function loginAction(rawUsername: string): Promise<LoginResult> {
 
 export async function logoutAction(): Promise<void> {
   await clearSessionCookie();
+}
+
+const LanguageSchema = z.enum(["en", "te"]);
+
+export async function updatePreferredLanguageAction(
+  language: Language
+): Promise<{ ok: boolean; error?: string }> {
+  const user = await getSessionUser();
+  if (!user) return { ok: false, error: "Not logged in" };
+
+  const parsed = LanguageSchema.safeParse(language);
+  if (!parsed.success) return { ok: false, error: "Invalid language" };
+
+  try {
+    const supabase = getSupabaseServer();
+    const { error } = await supabase
+      .from("users")
+      .update({ preferred_language: parsed.data })
+      .eq("id", user.id);
+
+    if (error) return { ok: false, error: "Could not save language." };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not save language." };
+  }
 }

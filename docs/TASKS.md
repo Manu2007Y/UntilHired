@@ -33,8 +33,8 @@ Do one stage at a time. Stop after each for testing and approval.
 - **Check:** 10 questions gives a streak day; reset and re-solve adds nothing to the leaderboard; edits and deletions behave as in PRD section 11
 
 ## Stage 6: Launch
-- [ ] Installable PWA
-- [ ] Deploy to Vercel and set environment variables
-- [ ] Test on friends' phones
-- [ ] Download the first backup
+- [x] Installable PWA
+- [x] Deploy to Vercel and set environment variables
+- [x] Test on friends' phones
+- [x] Download the first backup
 - **Check:** the full flow works on the live link

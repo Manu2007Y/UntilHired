@@ -5,6 +5,7 @@ export interface DbUser {
   username: string;
   display_name: string;
   role: UserRole;
+  preferred_language?: Language;
   created_at: string;
 }
 

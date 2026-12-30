@@ -109,12 +109,14 @@ const CreateUserSchema = z.object({
   username: z.string().trim().min(2, "Username must be at least 2 characters"),
   displayName: z.string().trim().min(1, "Display name is required"),
   role: z.enum(["user", "admin"]).default("user"),
+  preferredLanguage: z.enum(["en", "te"]).default("te"),
 });
 
 export async function createUserAction(input: {
   username: string;
   displayName: string;
   role?: "user" | "admin";
+  preferredLanguage?: "en" | "te";
 }) {
   await requireAdmin();
   const parsed = CreateUserSchema.safeParse(input);
@@ -139,6 +141,7 @@ export async function createUserAction(input: {
     username: normalized,
     display_name: parsed.data.displayName,
     role: parsed.data.role,
+    preferred_language: parsed.data.preferredLanguage,
   });
 
   if (error) return { ok: false, error: error.message };

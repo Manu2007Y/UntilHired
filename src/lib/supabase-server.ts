@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { getE2EMockSupabaseClient } from "@/lib/supabase-e2e-mock";
 
 let cachedClient: SupabaseClient | null = null;
 
@@ -9,6 +10,13 @@ let cachedClient: SupabaseClient | null = null;
 export function getSupabaseServer(): SupabaseClient {
   if (typeof window !== "undefined") {
     throw new Error("getSupabaseServer must only be called on the server.");
+  }
+
+  if (
+    process.env.NODE_ENV !== "production" &&
+    process.env.UNTILHIRED_E2E_MOCK === "1"
+  ) {
+    return getE2EMockSupabaseClient();
   }
 
   if (cachedClient) return cachedClient;

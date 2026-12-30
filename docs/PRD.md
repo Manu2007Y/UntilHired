@@ -43,7 +43,8 @@ Starting categories:
 - Renaming keeps questions and progress. Removing something that has questions needs confirmation.
 
 ## 5. Language
-- The user chooses Telugu or English and can switch at any time.
+- Each username has a default language (**Telugu** by default; admin can choose Telugu or English when creating the user, and cannot change it later).
+- The user can switch between Telugu and English anytime in their **Profile** settings (saved to their account). No language toggle is shown in the top bar.
 - Telugu and English questions are uploaded separately. **No translation on the site.**
 - Only questions of the selected language are shown. Progress is kept per language.
 - Category cards show both Telugu and English names. Buttons and menus stay in English.
@@ -78,7 +79,7 @@ Starting categories:
 - Accuracy = correct first answers ÷ unique questions solved.
 
 ## 10. Admin panel
-- Users: add, rename, delete, reset progress. Admin cannot delete their own account.
+- Users: add (choosing default language: Telugu or English), rename, delete, reset progress. Admin cannot delete their own account or change a user's language later.
 - A deleted user leaves the leaderboard and is sent to the login page.
 - Categories and subcategories: full control.
 - Questions: search, add, edit, delete, move.

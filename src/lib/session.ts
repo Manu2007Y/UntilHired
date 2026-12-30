@@ -101,6 +101,7 @@ export async function ensureFirstAdminSeeded(): Promise<void> {
     username: normalized,
     display_name: rawAdmin.trim(),
     role: "admin",
+    preferred_language: "te",
   });
 }
 
@@ -127,7 +128,7 @@ export async function getSessionUser(): Promise<SampleUser | null> {
     const supabase = getSupabaseServer();
     const { data, error } = await supabase
       .from("users")
-      .select("id, username, display_name, role")
+      .select("id, username, display_name, role, preferred_language")
       .eq("id", verified.userId)
       .maybeSingle();
 
@@ -140,6 +141,7 @@ export async function getSessionUser(): Promise<SampleUser | null> {
       username: data.username,
       displayName: data.display_name,
       role: data.role === "admin" ? "admin" : "user",
+      preferredLanguage: data.preferred_language === "en" ? "en" : "te",
     };
   } catch {
     return null;

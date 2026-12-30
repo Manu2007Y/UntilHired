@@ -9,6 +9,7 @@ export interface SampleUser {
   username: string;
   displayName: string;
   role: UserRole;
+  preferredLanguage?: Language;
 }
 
 export interface CategoryColorTheme {

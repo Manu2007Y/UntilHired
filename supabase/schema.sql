@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   username text NOT NULL,
   display_name text NOT NULL,
   role text NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  preferred_language text NOT NULL DEFAULT 'te' CHECK (preferred_language IN ('en', 'te')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -77,6 +78,12 @@ CREATE TABLE IF NOT EXISTS attempts (
 
 CREATE INDEX IF NOT EXISTS attempts_user_question_idx
   ON attempts (user_id, question_id, created_at);
+
+CREATE INDEX IF NOT EXISTS questions_sub_lang_del_idx
+  ON questions (subcategory_id, language, is_deleted);
+
+CREATE INDEX IF NOT EXISTS resets_user_sub_lang_idx
+  ON resets (user_id, subcategory_id, language, reset_at DESC);
 
 -- 7. Resets
 CREATE TABLE IF NOT EXISTS resets (

@@ -3,9 +3,13 @@
 import { z } from "zod";
 import { CATEGORIES } from "@/data/categories";
 import { getSessionUser } from "@/lib/session";
-import { recordStreakDayIfEligible } from "@/lib/stats-server";
+import {
+  computeCurrentStreak,
+  getIstDateString,
+  getIstDayUtcBounds,
+} from "@/lib/stats-server";
 import { getSupabaseServer } from "@/lib/supabase-server";
-import type { Language, OptionKey } from "@/types";
+import type { Language, LeaderboardEntry, OptionKey } from "@/types";
 import type {
   AnsweredDetail,
   PracticeQuestionDTO,
@@ -18,6 +22,205 @@ function getCategoryVisual(slug: string, sortOrder: number) {
   if (bySlug) return { iconName: bySlug.iconName, theme: bySlug.theme };
   const byIdx = CATEGORIES[(sortOrder - 1) % CATEGORIES.length] ?? CATEGORIES[0];
   return { iconName: byIdx.iconName, theme: byIdx.theme };
+}
+
+export async function getHomeBundleAction(language: Language, year: number) {
+  const user = await getSessionUser();
+  if (!user) return { ok: false as const, error: "Not logged in" };
+
+  try {
+    const supabase = getSupabaseServer();
+    const [catsRes, subsRes, qsRes, resetsRes, attemptsRes, usersRes, streakRes] =
+      await Promise.all([
+        supabase
+          .from("categories")
+          .select("id, slug, name_te, name_en, sort_order")
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("subcategories")
+          .select("id, category_id, name, month, year, sort_order"),
+        supabase
+          .from("questions")
+          .select("id, subcategory_id, language, answer")
+          .eq("is_deleted", false),
+        supabase
+          .from("resets")
+          .select("subcategory_id, reset_at")
+          .eq("user_id", user.id)
+          .eq("language", language)
+          .order("reset_at", { ascending: false }),
+        supabase
+          .from("attempts")
+          .select("user_id, question_id, chosen_option, created_at")
+          .order("created_at", { ascending: true }),
+        supabase.from("users").select("id, username, display_name"),
+        supabase
+          .from("streak_days")
+          .select("user_id, streak_date")
+          .eq("completed", true),
+      ]);
+
+    if (catsRes.error || subsRes.error || qsRes.error) {
+      return {
+        ok: false as const,
+        error: "Database is unreachable. Tap to retry.",
+      };
+    }
+
+    const allSubs = subsRes.data ?? [];
+    const yearsSet = new Set<number>([2026]);
+    for (const s of allSubs) {
+      if (typeof s.year === "number") yearsSet.add(s.year);
+    }
+    const years = Array.from(yearsSet).sort((a, b) => b - a);
+
+    const latestResetMap = new Map<string, number>();
+    for (const r of resetsRes.data ?? []) {
+      if (!latestResetMap.has(r.subcategory_id)) {
+        latestResetMap.set(r.subcategory_id, new Date(r.reset_at).getTime());
+      }
+    }
+
+    // Single pass over attempts for:
+    // 1) current user's attempt timestamps (for category progress)
+    // 2) current user's latest attempt (for wrongCount)
+    // 3) first attempt per (user, question) (for leaderboard)
+    // 4) today's distinct questions for current user (IST)
+    const answerMap = new Map<string, string>();
+    for (const q of qsRes.data ?? []) {
+      answerMap.set(q.id, q.answer);
+    }
+
+    const attemptTimesForUser = new Map<string, number[]>();
+    const latestForUser = new Map<string, string>();
+    const firstAttemptByUser = new Map<string, Map<string, string>>();
+    const todayIst = getIstDateString();
+    const { startIso, endIso } = getIstDayUtcBounds(todayIst);
+    const startMs = new Date(startIso).getTime();
+    const endMs = new Date(endIso).getTime();
+    const todayDistinctForUser = new Set<string>();
+
+    for (const a of attemptsRes.data ?? []) {
+      const ts = new Date(a.created_at).getTime();
+      if (a.user_id === user.id) {
+        const arr = attemptTimesForUser.get(a.question_id);
+        if (arr) arr.push(ts);
+        else attemptTimesForUser.set(a.question_id, [ts]);
+
+        latestForUser.set(a.question_id, a.chosen_option);
+        if (ts >= startMs && ts < endMs) {
+          todayDistinctForUser.add(a.question_id);
+        }
+      }
+
+      if (!answerMap.has(a.question_id)) continue;
+
+      let userMap = firstAttemptByUser.get(a.user_id);
+      if (!userMap) {
+        userMap = new Map<string, string>();
+        firstAttemptByUser.set(a.user_id, userMap);
+      }
+      if (!userMap.has(a.question_id)) {
+        userMap.set(a.question_id, a.chosen_option);
+      }
+    }
+
+    const subsForYear = allSubs.filter(
+      (s) => s.year === year || s.year === null
+    );
+    const subToCatMap = new Map(subsForYear.map((s) => [s.id, s.category_id]));
+    const totalByCat = new Map<string, number>();
+    const solvedByCat = new Map<string, number>();
+    let wrongCount = 0;
+
+    for (const q of qsRes.data ?? []) {
+      const latestChosen = latestForUser.get(q.id);
+      if (latestChosen && latestChosen !== q.answer) {
+        wrongCount += 1;
+      }
+
+      if (q.language !== language) continue;
+      const catId = subToCatMap.get(q.subcategory_id);
+      if (!catId) continue;
+
+      totalByCat.set(catId, (totalByCat.get(catId) ?? 0) + 1);
+      const resetTs = latestResetMap.get(q.subcategory_id) ?? 0;
+      const times = attemptTimesForUser.get(q.id) ?? [];
+      if (times.some((t) => t > resetTs)) {
+        solvedByCat.set(catId, (solvedByCat.get(catId) ?? 0) + 1);
+      }
+    }
+
+    const categories: PublicCategory[] = (catsRes.data ?? []).map((c) => {
+      const visual = getCategoryVisual(c.slug, c.sort_order);
+      return {
+        id: c.id,
+        slug: c.slug,
+        nameTe: c.name_te,
+        nameEn: c.name_en,
+        sortOrder: c.sort_order,
+        iconName: visual.iconName,
+        theme: visual.theme,
+        total: totalByCat.get(c.id) ?? 0,
+        solved: solvedByCat.get(c.id) ?? 0,
+      };
+    });
+
+    const streakDatesByUser = new Map<string, string[]>();
+    for (const s of streakRes.data ?? []) {
+      const arr = streakDatesByUser.get(s.user_id);
+      if (arr) arr.push(s.streak_date);
+      else streakDatesByUser.set(s.user_id, [s.streak_date]);
+    }
+
+    const leaderboard: LeaderboardEntry[] = (usersRes.data ?? []).map((u) => {
+      const firstMap = firstAttemptByUser.get(u.id);
+      const solved = firstMap ? firstMap.size : 0;
+      let correctFirst = 0;
+      if (firstMap) {
+        for (const [qId, chosen] of firstMap.entries()) {
+          if (answerMap.get(qId) === chosen) correctFirst += 1;
+        }
+      }
+      const accuracy =
+        solved > 0 ? Math.round((correctFirst / solved) * 100) : 0;
+      const streak = computeCurrentStreak(streakDatesByUser.get(u.id) ?? []);
+
+      return {
+        userId: u.id,
+        username: u.username,
+        displayName: u.display_name,
+        solved,
+        accuracy,
+        streak,
+      };
+    });
+
+    leaderboard.sort((a, b) => {
+      if (b.solved !== a.solved) return b.solved - a.solved;
+      if (b.accuracy !== a.accuracy) return b.accuracy - a.accuracy;
+      return a.username.localeCompare(b.username);
+    });
+
+    const streakDays = computeCurrentStreak(
+      streakDatesByUser.get(user.id) ?? []
+    );
+
+    return {
+      ok: true as const,
+      years,
+      categories,
+      leaderboard,
+      wrongCount,
+      todayCount: todayDistinctForUser.size,
+      streakDays,
+    };
+  } catch {
+    return {
+      ok: false as const,
+      error: "Database is unreachable. Tap to retry.",
+    };
+  }
 }
 
 export async function getHomeDataAction(language: Language, year: number) {
@@ -382,7 +585,12 @@ export async function submitAnswerAction(
   questionId: string,
   chosen: OptionKey
 ): Promise<
-  | { ok: true; detail: AnsweredDetail }
+  | {
+      ok: true;
+      detail: AnsweredDetail;
+      todayCount?: number;
+      streakDays?: number;
+    }
   | { ok: false; error: string }
 > {
   const user = await getSessionUser();
@@ -393,46 +601,55 @@ export async function submitAnswerAction(
 
   try {
     const supabase = getSupabaseServer();
-    const { data: q, error: qErr } = await supabase
-      .from("questions")
-      .select("id, subcategory_id, language, answer, explanation, source_line")
-      .eq("id", questionId)
-      .eq("is_deleted", false)
-      .maybeSingle();
+    const todayIst = getIstDateString();
+    const { startIso, endIso } = getIstDayUtcBounds(todayIst);
 
-    if (qErr || !q) {
+    // Fetch question, existing attempts for this question, user resets, and today's attempts in parallel
+    const [qRes, existingAttemptsRes, resetsRes, todayAttemptsRes] =
+      await Promise.all([
+        supabase
+          .from("questions")
+          .select("id, subcategory_id, language, answer, explanation, source_line")
+          .eq("id", questionId)
+          .eq("is_deleted", false)
+          .maybeSingle(),
+        supabase
+          .from("attempts")
+          .select("chosen_option, created_at")
+          .eq("user_id", user.id)
+          .eq("question_id", questionId)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("resets")
+          .select("subcategory_id, language, reset_at")
+          .eq("user_id", user.id)
+          .order("reset_at", { ascending: false }),
+        supabase
+          .from("attempts")
+          .select("question_id")
+          .eq("user_id", user.id)
+          .gte("created_at", startIso)
+          .lt("created_at", endIso),
+      ]);
+
+    const q = qRes.data;
+    if (qRes.error || !q) {
       return { ok: false, error: "Not saved, tap to retry" };
     }
 
-    const { data: latestReset } = await supabase
-      .from("resets")
-      .select("reset_at")
-      .eq("user_id", user.id)
-      .eq("subcategory_id", q.subcategory_id)
-      .eq("language", q.language)
-      .order("reset_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const latestReset = (resetsRes.data ?? []).find(
+      (r) => r.subcategory_id === q.subcategory_id && r.language === q.language
+    );
+    const resetTs = latestReset?.reset_at
+      ? new Date(latestReset.reset_at).getTime()
+      : 0;
 
-    // Check if an attempt already exists newer than latest reset (double-tap / retry safe)
-    let existingQuery = supabase
-      .from("attempts")
-      .select("chosen_option")
-      .eq("user_id", user.id)
-      .eq("question_id", q.id)
-      .order("created_at", { ascending: true })
-      .limit(1);
+    const existingAttempt = (existingAttemptsRes.data ?? []).find(
+      (a) => new Date(a.created_at).getTime() > resetTs
+    );
 
-    if (latestReset?.reset_at) {
-      existingQuery = existingQuery.gt("created_at", latestReset.reset_at);
-    }
-
-    const { data: existingAttempts } = await existingQuery;
-    const existingChosen = existingAttempts?.[0]?.chosen_option as
-      | OptionKey
-      | undefined;
-
-    if (existingChosen) {
+    if (existingAttempt) {
+      const existingChosen = existingAttempt.chosen_option as OptionKey;
       return {
         ok: true,
         detail: {
@@ -455,7 +672,28 @@ export async function submitAnswerAction(
       return { ok: false, error: "Not saved, tap to retry" };
     }
 
-    await recordStreakDayIfEligible(user.id);
+    const distinctToday = new Set(
+      (todayAttemptsRes.data ?? []).map((a) => a.question_id)
+    );
+    distinctToday.add(q.id);
+
+    let streakDays: number | undefined;
+    if (distinctToday.size >= 10) {
+      await supabase
+        .from("streak_days")
+        .upsert(
+          { user_id: user.id, streak_date: todayIst, completed: true },
+          { onConflict: "user_id,streak_date" }
+        );
+      const { data: streakRows } = await supabase
+        .from("streak_days")
+        .select("streak_date")
+        .eq("user_id", user.id)
+        .eq("completed", true);
+      streakDays = computeCurrentStreak(
+        (streakRows ?? []).map((s) => s.streak_date)
+      );
+    }
 
     return {
       ok: true,
@@ -466,6 +704,8 @@ export async function submitAnswerAction(
         explanation: q.explanation,
         sourceLine: q.source_line,
       },
+      todayCount: distinctToday.size,
+      streakDays,
     };
   } catch {
     return { ok: false, error: "Not saved, tap to retry" };

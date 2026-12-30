@@ -12,7 +12,6 @@ import {
   User,
 } from "lucide-react";
 import { useApp } from "@/context/app-context";
-import { LanguageToggle } from "@/components/language-toggle";
 import { LoginScreen } from "@/components/login-screen";
 import { cn, getInitials } from "@/lib/utils";
 
@@ -91,8 +90,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-3">
-            <LanguageToggle compact />
-
             <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-streak-soft px-3 py-1.5 text-xs font-semibold text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300">
               <Flame className="h-3.5 w-3.5 fill-streak text-streak" aria-hidden="true" />
               <span>{streakDays} Days Streak</span>
@@ -123,7 +120,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
 
             <div className="flex items-center gap-2">
-              <LanguageToggle compact />
               <div className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-streak-soft px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300">
                 <Flame
                   className="h-3.5 w-3.5 fill-streak text-streak"

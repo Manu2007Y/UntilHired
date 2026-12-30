@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useCallback, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -21,7 +21,6 @@ import {
   submitAnswerAction,
 } from "@/app/actions/practice";
 import { useApp } from "@/context/app-context";
-import { LanguageToggle } from "@/components/language-toggle";
 import type { OptionKey } from "@/types";
 import type { PracticeQuestionDTO } from "@/types/practice";
 import { cn } from "@/lib/utils";
@@ -34,7 +33,7 @@ export default function PracticePage({
   params: Promise<{ subcategoryId: string }>;
 }) {
   const { subcategoryId } = use(params);
-  const { language, refreshStats } = useApp();
+  const { language, applyHeaderStats } = useApp();
 
   const [subcategory, setSubcategory] = useState<{
     id: string;
@@ -56,6 +55,8 @@ export default function PracticePage({
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingOption, setPendingOption] = useState<OptionKey | null>(null);
+  const submittingRef = useRef(false);
   const [saveError, setSaveError] = useState<{
     questionId: string;
     chosen: OptionKey;
@@ -137,24 +138,30 @@ export default function PracticePage({
   const currentAnswered = currentQuestion?.answered;
 
   const submitAttempt = async (questionId: string, chosen: OptionKey) => {
-    if (submitting) return;
+    if (submittingRef.current || submitting) return;
+    submittingRef.current = true;
     setSubmitting(true);
+    setPendingOption(chosen);
     setSaveError(null);
 
-    const res = await submitAnswerAction(questionId, chosen);
-    setSubmitting(false);
+    try {
+      const res = await submitAnswerAction(questionId, chosen);
+      if (!res.ok) {
+        setSaveError({ questionId, chosen });
+        return;
+      }
 
-    if (!res.ok) {
-      setSaveError({ questionId, chosen });
-      return;
+      setQuestions((prev) =>
+        prev.map((q) =>
+          q.id === questionId ? { ...q, answered: res.detail } : q
+        )
+      );
+      applyHeaderStats(res.todayCount, res.streakDays);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+      setPendingOption(null);
     }
-
-    setQuestions((prev) =>
-      prev.map((q) =>
-        q.id === questionId ? { ...q, answered: res.detail } : q
-      )
-    );
-    void refreshStats();
   };
 
   const handleOptionTap = (key: OptionKey) => {
@@ -213,8 +220,6 @@ export default function PracticePage({
               </p>
             </div>
           </div>
-
-          <LanguageToggle compact />
         </div>
 
         {questions.length > 0 && (
@@ -297,6 +302,7 @@ export default function PracticePage({
                 const isChosen = currentAnswered?.chosen === key;
                 const isCorrectOption = currentAnswered?.answer === key;
                 const showResult = Boolean(currentAnswered);
+                const isPending = !showResult && submitting && pendingOption === key;
 
                 const isGreen = showResult && isCorrectOption;
                 const isRed = showResult && isChosen && !isCorrectOption;
@@ -310,7 +316,10 @@ export default function PracticePage({
                     className={cn(
                       "flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors",
                       !showResult &&
+                        !isPending &&
                         "border-slate-200 bg-slate-50/70 hover:border-primary/50 hover:bg-primary-soft/40 active:bg-primary-soft/60 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-indigo-500/50",
+                      isPending &&
+                        "border-primary bg-primary-soft/70 ring-2 ring-primary/30 dark:border-indigo-400 dark:bg-indigo-950/60",
                       isGreen &&
                         "border-correct bg-emerald-50 text-emerald-950 dark:border-emerald-500/70 dark:bg-emerald-950/40 dark:text-emerald-100",
                       isRed &&

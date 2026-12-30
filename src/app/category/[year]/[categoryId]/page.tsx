@@ -5,7 +5,6 @@ import Link from "next/link";
 import { ArrowLeft, ChevronRight, Clock, RefreshCw } from "lucide-react";
 import { getCategoryMonthsAction } from "@/app/actions/practice";
 import { useApp } from "@/context/app-context";
-import { LanguageToggle } from "@/components/language-toggle";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import type { PublicCategory, PublicSubcategory } from "@/types/practice";
 import { cn } from "@/lib/utils";
@@ -106,8 +105,6 @@ export default function CategoryMonthsPage({
               </h1>
             </div>
           </div>
-
-          <LanguageToggle compact />
         </div>
       </header>
 

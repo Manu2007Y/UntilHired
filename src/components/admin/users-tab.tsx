@@ -8,6 +8,7 @@ import {
   renameUserAction,
   resetUserProgressAction,
 } from "@/app/actions/admin";
+import type { Language } from "@/types";
 import type { DbUser } from "@/types/admin";
 
 export function UsersTab({
@@ -30,6 +31,7 @@ export function UsersTab({
 }) {
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [preferredLanguage, setPreferredLanguage] = useState<Language>("te");
   const [saving, setSaving] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -39,7 +41,12 @@ export function UsersTab({
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    const res = await createUserAction({ username, displayName, role: "user" });
+    const res = await createUserAction({
+      username,
+      displayName,
+      role: "user",
+      preferredLanguage,
+    });
     setSaving(false);
     if (!res.ok) {
       onNotify(res.error ?? "Failed to create user.", true);
@@ -47,6 +54,7 @@ export function UsersTab({
     }
     setUsername("");
     setDisplayName("");
+    setPreferredLanguage("te");
     onNotify("User created.");
     await onRefresh();
   };
@@ -74,7 +82,7 @@ export function UsersTab({
           <UserPlus className="h-4 w-4 text-primary" aria-hidden="true" />
           Add User
         </h2>
-        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-4">
           <input
             type="text"
             value={username}
@@ -91,6 +99,15 @@ export function UsersTab({
             className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
             required
           />
+          <select
+            aria-label="Default language"
+            value={preferredLanguage}
+            onChange={(e) => setPreferredLanguage(e.target.value as Language)}
+            className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm dark:border-slate-700 dark:bg-slate-900"
+          >
+            <option value="te">తెలుగు (Default)</option>
+            <option value="en">English</option>
+          </select>
           <button
             type="submit"
             disabled={saving}
@@ -152,6 +169,9 @@ export function UsersTab({
                       <p className="text-sm font-bold text-slate-900 dark:text-slate-50">
                         {u.display_name}
                       </p>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {u.preferred_language === "en" ? "ENG" : "తెలుగు"}
+                      </span>
                       {u.role === "admin" && (
                         <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-bold text-primary dark:bg-indigo-950 dark:text-indigo-300">
                           Admin

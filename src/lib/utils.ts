@@ -5,6 +5,10 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
 export function getInitials(name: string): string {
   const parts = name.trim().split(/[\s_]+/).filter(Boolean);
   if (parts.length === 0) return "?";

@@ -10,8 +10,7 @@ import {
   RefreshCw,
   Trophy,
 } from "lucide-react";
-import { getHomeDataAction } from "@/app/actions/practice";
-import { getLeaderboardAction, getWrongAnswersAction } from "@/app/actions/stats";
+import { getHomeBundleAction } from "@/app/actions/practice";
 import { useApp } from "@/context/app-context";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { ProgressRing } from "@/components/ui/progress-ring";
@@ -27,33 +26,55 @@ export default function HomePage() {
     setSelectedYear,
     todayCount,
     streakDays,
+    homeCache,
+    setHomeCache,
+    applyHeaderStats,
   } = useApp();
 
-  const [years, setYears] = useState<number[]>([2026]);
-  const [categories, setCategories] = useState<PublicCategory[]>([]);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [wrongCount, setWrongCount] = useState<number>(0);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `${language}-${selectedYear}`;
+  const hasMatchingCache = homeCache?.key === cacheKey;
+
+  const [years, setYears] = useState<number[]>(
+    hasMatchingCache ? homeCache.years : [2026]
+  );
+  const [categories, setCategories] = useState<PublicCategory[]>(
+    hasMatchingCache ? homeCache.categories : []
+  );
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(
+    hasMatchingCache ? homeCache.leaderboard : []
+  );
+  const [wrongCount, setWrongCount] = useState<number>(
+    hasMatchingCache ? homeCache.wrongCount : 0
+  );
+  const [loading, setLoading] = useState(!hasMatchingCache);
   const [error, setError] = useState<string | null>(null);
 
   const loadHome = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const [homeRes, lbRes, wrongRes] = await Promise.all([
-      getHomeDataAction(language, selectedYear),
-      getLeaderboardAction(),
-      getWrongAnswersAction(),
-    ]);
-    if (!homeRes.ok) {
-      setError(homeRes.error);
-    } else {
-      setYears(homeRes.years);
-      setCategories(homeRes.categories);
+    if (!hasMatchingCache) {
+      setLoading(true);
     }
-    if (lbRes.ok) setLeaderboard(lbRes.leaderboard);
-    if (wrongRes.ok) setWrongCount(wrongRes.items.length);
+    setError(null);
+    const res = await getHomeBundleAction(language, selectedYear);
+    if (!res.ok) {
+      if (!hasMatchingCache) {
+        setError(res.error);
+      }
+    } else {
+      setYears(res.years);
+      setCategories(res.categories);
+      setLeaderboard(res.leaderboard);
+      setWrongCount(res.wrongCount);
+      applyHeaderStats(res.todayCount, res.streakDays);
+      setHomeCache({
+        key: cacheKey,
+        years: res.years,
+        categories: res.categories,
+        leaderboard: res.leaderboard,
+        wrongCount: res.wrongCount,
+      });
+    }
     setLoading(false);
-  }, [language, selectedYear]);
+  }, [language, selectedYear, cacheKey, hasMatchingCache, applyHeaderStats, setHomeCache]);
 
   useEffect(() => {
     loadHome();

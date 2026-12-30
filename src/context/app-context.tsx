@@ -1,7 +1,11 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { loginAction, logoutAction } from "@/app/actions/auth";
+import {
+  loginAction,
+  logoutAction,
+  updatePreferredLanguageAction,
+} from "@/app/actions/auth";
 import { getUserHeaderStatsAction } from "@/app/actions/stats";
 import {
   INITIAL_SAMPLE_ATTEMPTS,
@@ -10,11 +14,21 @@ import {
 import type {
   AttemptRecord,
   Language,
+  LeaderboardEntry,
   OptionKey,
   SampleUser,
 } from "@/types";
+import type { PublicCategory } from "@/types/practice";
 
-export type ThemePreference = "light" | "dark" | "system";
+export type ThemePreference = "light" | "dark";
+
+export interface HomeBundleCache {
+  key: string;
+  years: number[];
+  categories: PublicCategory[];
+  leaderboard: LeaderboardEntry[];
+  wrongCount: number;
+}
 
 interface AppContextValue {
   user: SampleUser | null;
@@ -31,6 +45,9 @@ interface AppContextValue {
   selectedYear: number;
   setSelectedYear: (year: number) => void;
 
+  homeCache: HomeBundleCache | null;
+  setHomeCache: (cache: HomeBundleCache | null) => void;
+
   // Displayed answers in practice (cleared on Reset for that subcategory + language)
   displayedAttempts: Record<string, AttemptRecord>;
   // Latest attempt per question (used for Wrong Answers; persists across Reset)
@@ -40,6 +57,7 @@ interface AppContextValue {
 
   todayCount: number;
   streakDays: number;
+  applyHeaderStats: (today?: number, streak?: number) => void;
   refreshStats: () => Promise<void>;
   reportedIds: string[];
   reportQuestion: (questionId: string, note: string) => void;
@@ -55,10 +73,13 @@ export function AppProvider({
   initialUser: SampleUser | null;
 }) {
   const [user, setUser] = useState<SampleUser | null>(initialUser);
-  const [language, setLanguage] = useState<Language>("en");
-  const [theme, setThemeState] = useState<ThemePreference>("system");
+  const [language, setLanguageState] = useState<Language>(
+    initialUser?.preferredLanguage ?? "te"
+  );
+  const [theme, setThemeState] = useState<ThemePreference>("light");
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
   const [selectedYear, setSelectedYear] = useState<number>(2026);
+  const [homeCache, setHomeCache] = useState<HomeBundleCache | null>(null);
 
   const [displayedAttempts, setDisplayedAttempts] = useState<
     Record<string, AttemptRecord>
@@ -70,6 +91,11 @@ export function AppProvider({
   const [streakDays, setStreakDays] = useState<number>(0);
   const [reportedIds, setReportedIds] = useState<string[]>([]);
 
+  const applyHeaderStats = (today?: number, streak?: number) => {
+    if (typeof today === "number") setTodayCount(today);
+    if (typeof streak === "number") setStreakDays(streak);
+  };
+
   const refreshStats = async () => {
     const res = await getUserHeaderStatsAction();
     if (res.ok) {
@@ -80,33 +106,28 @@ export function AppProvider({
 
   useEffect(() => {
     if (user) {
-      refreshStats();
+      setLanguageState(user.preferredLanguage ?? "te");
     } else {
       setTodayCount(0);
       setStreakDays(0);
+      setHomeCache(null);
     }
   }, [user]);
 
-  // Load persisted theme preference
+  // Load persisted theme preference (light is default)
   useEffect(() => {
-    const saved = window.localStorage.getItem("uh_theme") as ThemePreference | null;
-    if (saved === "light" || saved === "dark" || saved === "system") {
+    const saved = window.localStorage.getItem("uh_theme");
+    if (saved === "light" || saved === "dark") {
       setThemeState(saved);
+    } else {
+      setThemeState("light");
     }
   }, []);
 
   // Apply light/dark class on <html>
   useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      const nextResolved: "light" | "dark" =
-        theme === "system" ? (media.matches ? "dark" : "light") : theme;
-      setResolvedTheme(nextResolved);
-      document.documentElement.classList.toggle("dark", nextResolved === "dark");
-    };
-    apply();
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
+    setResolvedTheme(theme);
+    document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
 
   const setTheme = (next: ThemePreference) => {
@@ -114,11 +135,18 @@ export function AppProvider({
     window.localStorage.setItem("uh_theme", next);
   };
 
+  const setLanguage = (next: Language) => {
+    setLanguageState(next);
+    setUser((prev) => (prev ? { ...prev, preferredLanguage: next } : prev));
+    void updatePreferredLanguageAction(next);
+  };
+
   const login = async (
     rawUsername: string
   ): Promise<{ ok: boolean; error?: string }> => {
     const res = await loginAction(rawUsername);
     if (res.ok && res.user) {
+      setLanguageState(res.user.preferredLanguage ?? "te");
       setUser(res.user);
       return { ok: true };
     }
@@ -188,12 +216,15 @@ export function AppProvider({
         setTheme,
         selectedYear,
         setSelectedYear,
+        homeCache,
+        setHomeCache,
         displayedAttempts,
         latestAttempts,
         recordAnswer,
         resetSubcategory,
         todayCount,
         streakDays,
+        applyHeaderStats,
         refreshStats,
         reportedIds,
         reportQuestion,

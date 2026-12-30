@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Flame, LogOut, Monitor, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Flame, Languages, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
 import { getProfileStatsAction } from "@/app/actions/stats";
 import { useApp, type ThemePreference } from "@/context/app-context";
+import type { Language } from "@/types";
 import { cn, getInitials } from "@/lib/utils";
 
 const THEME_OPTIONS: {
@@ -12,13 +13,18 @@ const THEME_OPTIONS: {
   label: string;
   icon: typeof Sun;
 }[] = [
-  { value: "system", label: "System", icon: Monitor },
   { value: "light", label: "Light", icon: Sun },
   { value: "dark", label: "Dark", icon: Moon },
 ];
 
+const LANGUAGE_OPTIONS: { value: Language; label: string; isTelugu?: boolean }[] = [
+  { value: "te", label: "తెలుగు", isTelugu: true },
+  { value: "en", label: "English" },
+];
+
 export default function ProfilePage() {
-  const { user, logout, theme, setTheme, streakDays } = useApp();
+  const { user, logout, theme, setTheme, language, setLanguage, streakDays } =
+    useApp();
   const [stats, setStats] = useState({
     solved: 0,
     accuracy: 0,
@@ -102,16 +108,49 @@ export default function ProfilePage() {
         </div>
       </div>
 
+      {/* Language Switch */}
+      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+        <p className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
+          <Languages className="h-4 w-4 text-primary" aria-hidden="true" />
+          Question Language
+        </p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          Choose Telugu or English for your practice questions.
+        </p>
+
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {LANGUAGE_OPTIONS.map((opt) => {
+            const active = language === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setLanguage(opt.value)}
+                className={cn(
+                  "flex min-h-[44px] items-center justify-center rounded-xl border text-xs font-semibold transition-colors",
+                  opt.isTelugu && "telugu-text",
+                  active
+                    ? "border-primary bg-primary-soft text-primary dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-300"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                )}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Theme Switch */}
       <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
         <p className="text-sm font-bold text-slate-900 dark:text-slate-50">
           Theme
         </p>
         <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-          Follows your phone setting by default, or pick Light / Dark.
+          Light mode is default. Switch to Dark mode anytime.
         </p>
 
-        <div className="mt-3 grid grid-cols-3 gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-2">
           {THEME_OPTIONS.map((opt) => {
             const Icon = opt.icon;
             const active = theme === opt.value;

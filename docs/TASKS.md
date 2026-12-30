@@ -3,9 +3,9 @@
 Do one stage at a time. Stop after each for testing and approval.
 
 ## Stage 1: Design with sample data
-- [ ] Create the Next.js project and GitHub repository
-- [ ] Theme, fonts, bottom bar
-- [ ] All user screens with sample Telugu and English questions
+- [x] Create the Next.js project and GitHub repository
+- [x] Theme, fonts, bottom bar
+- [x] All user screens with sample Telugu and English questions
 - **Check:** looks right on a 360 px phone in light and dark modes
 
 ## Stage 2: Database and login

@@ -1,0 +1,150 @@
+"use client";
+
+import { Flame, LogOut, Monitor, Moon, ShieldCheck, Sun } from "lucide-react";
+import { SAMPLE_LEADERBOARD } from "@/data/sample-data";
+import { useApp, type ThemePreference } from "@/context/app-context";
+import { cn, getInitials } from "@/lib/utils";
+
+const THEME_OPTIONS: {
+  value: ThemePreference;
+  label: string;
+  icon: typeof Sun;
+}[] = [
+  { value: "system", label: "System", icon: Monitor },
+  { value: "light", label: "Light", icon: Sun },
+  { value: "dark", label: "Dark", icon: Moon },
+];
+
+export default function ProfilePage() {
+  const { user, logout, theme, setTheme, streakDays } = useApp();
+
+  if (!user) return null;
+
+  const stats = SAMPLE_LEADERBOARD.find((e) => e.userId === user.id) ?? {
+    solved: 0,
+    accuracy: 0,
+    streak: streakDays,
+  };
+
+  return (
+    <div className="mx-auto max-w-md px-4 pt-4 md:max-w-3xl md:px-0 md:pt-0">
+      <h1 className="mb-4 text-xl font-bold text-slate-900 dark:text-slate-50">
+        Profile
+      </h1>
+
+      {/* User Card */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-soft text-lg font-bold text-primary dark:bg-indigo-950 dark:text-indigo-300">
+            {getInitials(user.displayName)}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <p className="truncate text-lg font-bold text-slate-900 dark:text-slate-50">
+                {user.displayName}
+              </p>
+              {user.role === "admin" && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-bold text-primary dark:bg-indigo-950 dark:text-indigo-300">
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                  Admin
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              @{user.username}
+            </p>
+          </div>
+        </div>
+
+        {/* Stats Row */}
+        <div className="mt-5 grid grid-cols-3 gap-3 border-t border-slate-100 pt-4 text-center dark:border-slate-800">
+          <div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Solved
+            </p>
+            <p className="mt-0.5 text-xl font-bold text-slate-900 dark:text-slate-50">
+              {stats.solved}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Accuracy
+            </p>
+            <p className="mt-0.5 text-xl font-bold text-slate-900 dark:text-slate-50">
+              {stats.accuracy}%
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Streak
+            </p>
+            <p className="mt-0.5 inline-flex items-center justify-center gap-1 text-xl font-bold text-slate-900 dark:text-slate-50">
+              <Flame
+                className="h-4 w-4 fill-streak text-streak"
+                aria-hidden="true"
+              />
+              {stats.streak}d
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Theme Switch */}
+      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+        <p className="text-sm font-bold text-slate-900 dark:text-slate-50">
+          Theme
+        </p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+          Follows your phone setting by default, or pick Light / Dark.
+        </p>
+
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {THEME_OPTIONS.map((opt) => {
+            const Icon = opt.icon;
+            const active = theme === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setTheme(opt.value)}
+                className={cn(
+                  "flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors",
+                  active
+                    ? "border-primary bg-primary-soft text-primary dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-300"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+                )}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Admin Notice (only shown to admin) */}
+      {user.role === "admin" && (
+        <div className="mt-4 rounded-2xl border border-indigo-200 bg-primary-soft/60 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/30">
+          <p className="flex items-center gap-2 text-sm font-bold text-primary dark:text-indigo-300">
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+            Admin Panel
+          </p>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+            User management, JSON uploads, categories, and backups will be built
+            in Stage 3.
+          </p>
+        </div>
+      )}
+
+      {/* Logout */}
+      <button
+        type="button"
+        onClick={logout}
+        className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-[#0F172A] dark:text-slate-200 dark:hover:bg-slate-900"
+      >
+        <LogOut className="h-4 w-4" aria-hidden="true" />
+        Logout
+      </button>
+    </div>
+  );
+}

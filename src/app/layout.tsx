@@ -3,7 +3,10 @@ import { Inter, Noto_Sans_Telugu } from "next/font/google";
 import { MotionConfig } from "motion/react";
 import { AppProvider } from "@/context/app-context";
 import { AppShell } from "@/components/app-shell";
+import { getSessionUser } from "@/lib/session";
 import "./globals.css";
+
+export const dynamic = "force-dynamic";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -33,11 +36,13 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const initialUser = await getSessionUser();
+
   return (
     <html
       lang="en"
@@ -46,7 +51,7 @@ export default function RootLayout({
     >
       <body className="font-sans">
         <MotionConfig reducedMotion="user">
-          <AppProvider>
+          <AppProvider initialUser={initialUser}>
             <AppShell>{children}</AppShell>
           </AppProvider>
         </MotionConfig>

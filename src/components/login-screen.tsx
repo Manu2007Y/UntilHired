@@ -8,14 +8,16 @@ export function LoginScreen() {
   const { login } = useApp();
   const [username, setUsername] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = login(username);
+    setLoading(true);
+    setError(null);
+    const res = await login(username);
+    setLoading(false);
     if (!res.ok) {
       setError(res.error ?? "Username does not exist");
-    } else {
-      setError(null);
     }
   };
 
@@ -71,40 +73,16 @@ export function LoginScreen() {
 
           <button
             type="submit"
-            className="mt-4 min-h-[46px] w-full rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover active:bg-primary-dark"
+            disabled={loading}
+            className="mt-4 min-h-[46px] w-full rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-primary-hover active:bg-primary-dark disabled:opacity-60"
           >
-            Continue
+            {loading ? "Signing in..." : "Continue"}
           </button>
 
           <p className="mt-4 text-center text-xs text-slate-500 dark:text-slate-400">
             Private friend group access • Contact admin for access
           </p>
         </form>
-
-        <div className="mt-5 rounded-xl border border-dashed border-slate-200 bg-white/60 p-3 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
-          Stage 1 demo users:{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setUsername("kalyan_kumar");
-              setError(null);
-            }}
-            className="font-semibold text-primary underline-offset-2 hover:underline dark:text-indigo-400"
-          >
-            kalyan_kumar
-          </button>{" "}
-          or{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setUsername("admin_manohar");
-              setError(null);
-            }}
-            className="font-semibold text-primary underline-offset-2 hover:underline dark:text-indigo-400"
-          >
-            admin_manohar
-          </button>
-        </div>
 
         <p className="mt-6 text-center text-xs text-slate-400 dark:text-slate-500">
           Telugu &amp; English available • Install as PWA

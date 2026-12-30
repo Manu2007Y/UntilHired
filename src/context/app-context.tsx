@@ -1,10 +1,10 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { loginAction, logoutAction } from "@/app/actions/auth";
 import {
   INITIAL_SAMPLE_ATTEMPTS,
   SAMPLE_QUESTIONS,
-  SAMPLE_USERS,
 } from "@/data/sample-data";
 import type {
   AttemptRecord,
@@ -17,8 +17,8 @@ export type ThemePreference = "light" | "dark" | "system";
 
 interface AppContextValue {
   user: SampleUser | null;
-  login: (username: string) => { ok: boolean; error?: string };
-  logout: () => void;
+  login: (username: string) => Promise<{ ok: boolean; error?: string }>;
+  logout: () => Promise<void>;
 
   language: Language;
   setLanguage: (lang: Language) => void;
@@ -45,8 +45,14 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<SampleUser | null>(SAMPLE_USERS[0]);
+export function AppProvider({
+  children,
+  initialUser,
+}: {
+  children: React.ReactNode;
+  initialUser: SampleUser | null;
+}) {
+  const [user, setUser] = useState<SampleUser | null>(initialUser);
   const [language, setLanguage] = useState<Language>("en");
   const [theme, setThemeState] = useState<ThemePreference>("system");
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
@@ -89,22 +95,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.localStorage.setItem("uh_theme", next);
   };
 
-  const login = (rawUsername: string): { ok: boolean; error?: string } => {
-    const normalized = rawUsername.trim().toLowerCase();
-    if (!normalized) {
-      return { ok: false, error: "Please enter your username" };
+  const login = async (
+    rawUsername: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = await loginAction(rawUsername);
+    if (res.ok && res.user) {
+      setUser(res.user);
+      return { ok: true };
     }
-    const found = SAMPLE_USERS.find(
-      (u) => u.username.toLowerCase() === normalized
-    );
-    if (!found) {
-      return { ok: false, error: "Username does not exist" };
-    }
-    setUser(found);
-    return { ok: true };
+    return { ok: false, error: res.error ?? "Username does not exist" };
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await logoutAction();
     setUser(null);
   };
 

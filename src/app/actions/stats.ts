@@ -1,10 +1,12 @@
 "use server";
 
 import { CATEGORIES } from "@/data/categories";
-import { getSessionUser } from "@/lib/session";
+import { getSessionUser, getSessionUserIdFromCookie } from "@/lib/session";
 import {
+  computeCurrentStreak,
   computeLeaderboardAndUserStats,
-  recordStreakDayIfEligible,
+  getIstDateString,
+  getIstDayUtcBounds,
 } from "@/lib/stats-server";
 import { getSupabaseServer } from "@/lib/supabase-server";
 import type { Language, OptionKey } from "@/types";
@@ -15,6 +17,7 @@ export interface WrongAnswerDTO {
   categoryNameEn: string;
   categorySlug: string;
   categorySortOrder: number;
+  subcategoryLabel: string;
   language: Language;
   text: string;
   options: Record<OptionKey, string>;
@@ -56,39 +59,58 @@ export async function getLeaderboardAction() {
 }
 
 export async function getWrongAnswersAction() {
-  const user = await getSessionUser();
-  if (!user) return { ok: false as const, error: "Not logged in" };
+  const userId = await getSessionUserIdFromCookie();
+  if (!userId) return { ok: false as const, error: "Not logged in" };
 
   try {
     const supabase = getSupabaseServer();
-    const [attemptsRes, questionsRes, subsRes, catsRes] = await Promise.all([
-      supabase
-        .from("attempts")
-        .select("question_id, chosen_option, created_at")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: true }),
+    const { data: attemptsData, error: attErr } = await supabase
+      .from("attempts")
+      .select("question_id, chosen_option, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: true });
+
+    if (attErr) {
+      return {
+        ok: false as const,
+        error: "Database is unreachable. Tap to retry.",
+      };
+    }
+
+    // Latest attempt per question
+    const latestMap = new Map<string, OptionKey>();
+    for (const a of attemptsData ?? []) {
+      latestMap.set(a.question_id, a.chosen_option as OptionKey);
+    }
+
+    const visuals = Object.fromEntries(
+      CATEGORIES.map((c) => [
+        c.id,
+        { iconName: c.iconName, theme: c.theme },
+      ])
+    );
+
+    const attemptedIds = Array.from(latestMap.keys());
+    if (attemptedIds.length === 0) {
+      return { ok: true as const, items: [] as WrongAnswerDTO[], visuals };
+    }
+
+    const [questionsRes, subsRes, catsRes] = await Promise.all([
       supabase
         .from("questions")
         .select(
           "id, subcategory_id, language, text, option_a, option_b, option_c, option_d, answer"
         )
+        .in("id", attemptedIds)
         .eq("is_deleted", false),
-      supabase.from("subcategories").select("id, category_id"),
+      supabase.from("subcategories").select("id, category_id, name, year"),
       supabase
         .from("categories")
         .select("id, slug, name_en, sort_order")
         .order("sort_order", { ascending: true }),
     ]);
 
-    // Latest attempt per question
-    const latestMap = new Map<string, OptionKey>();
-    for (const a of attemptsRes.data ?? []) {
-      latestMap.set(a.question_id, a.chosen_option as OptionKey);
-    }
-
-    const subToCat = new Map(
-      (subsRes.data ?? []).map((s) => [s.id, s.category_id])
-    );
+    const subMap = new Map((subsRes.data ?? []).map((s) => [s.id, s]));
     const catMap = new Map((catsRes.data ?? []).map((c) => [c.id, c]));
 
     const items: WrongAnswerDTO[] = [];
@@ -96,9 +118,11 @@ export async function getWrongAnswersAction() {
       const lastChosen = latestMap.get(q.id);
       if (!lastChosen || lastChosen === q.answer) continue;
 
-      const catId = subToCat.get(q.subcategory_id);
-      const cat = catId ? catMap.get(catId) : undefined;
-      if (!cat) continue;
+      const sub = subMap.get(q.subcategory_id);
+      const cat = sub ? catMap.get(sub.category_id) : undefined;
+      if (!cat || !sub) continue;
+
+      const subcategoryLabel = sub.year ? `${sub.name} ${sub.year}` : sub.name;
 
       items.push({
         questionId: q.id,
@@ -106,6 +130,7 @@ export async function getWrongAnswersAction() {
         categoryNameEn: cat.name_en,
         categorySlug: cat.slug,
         categorySortOrder: cat.sort_order,
+        subcategoryLabel,
         language: q.language as Language,
         text: q.text,
         options: {
@@ -117,14 +142,6 @@ export async function getWrongAnswersAction() {
         lastChosen,
       });
     }
-
-    // Also provide category visual metadata mapping
-    const visuals = Object.fromEntries(
-      CATEGORIES.map((c) => [
-        c.id,
-        { iconName: c.iconName, theme: c.theme },
-      ])
-    );
 
     return { ok: true as const, items, visuals };
   } catch {
@@ -139,27 +156,47 @@ export async function retryWrongAnswerAction(
   questionId: string,
   chosen: OptionKey
 ): Promise<
-  | { ok: true; isCorrect: boolean; answer: OptionKey; explanation: string }
+  | {
+      ok: true;
+      isCorrect: boolean;
+      answer: OptionKey;
+      explanation: string;
+      sourceLine: string | null;
+      todayCount: number;
+      streakDays?: number;
+    }
   | { ok: false; error: string }
 > {
-  const user = await getSessionUser();
-  if (!user) return { ok: false, error: "Please log in again." };
+  const userId = await getSessionUserIdFromCookie();
+  if (!userId) return { ok: false, error: "Please log in again." };
 
   try {
     const supabase = getSupabaseServer();
-    const { data: q, error: qErr } = await supabase
-      .from("questions")
-      .select("id, answer, explanation")
-      .eq("id", questionId)
-      .eq("is_deleted", false)
-      .maybeSingle();
+    const todayIst = getIstDateString();
+    const { startIso, endIso } = getIstDayUtcBounds(todayIst);
 
-    if (qErr || !q) {
+    const [qRes, todayAttemptsRes] = await Promise.all([
+      supabase
+        .from("questions")
+        .select("id, answer, explanation, source_line")
+        .eq("id", questionId)
+        .eq("is_deleted", false)
+        .maybeSingle(),
+      supabase
+        .from("attempts")
+        .select("question_id")
+        .eq("user_id", userId)
+        .gte("created_at", startIso)
+        .lt("created_at", endIso),
+    ]);
+
+    const q = qRes.data;
+    if (qRes.error || !q) {
       return { ok: false, error: "Not saved, tap to retry" };
     }
 
     const { error: insertErr } = await supabase.from("attempts").insert({
-      user_id: user.id,
+      user_id: userId,
       question_id: q.id,
       chosen_option: chosen,
     });
@@ -168,13 +205,37 @@ export async function retryWrongAnswerAction(
       return { ok: false, error: "Not saved, tap to retry" };
     }
 
-    await recordStreakDayIfEligible(user.id);
+    const distinctToday = new Set(
+      (todayAttemptsRes.data ?? []).map((a) => a.question_id)
+    );
+    distinctToday.add(q.id);
+
+    let streakDays: number | undefined;
+    if (distinctToday.size >= 10) {
+      await supabase
+        .from("streak_days")
+        .upsert(
+          { user_id: userId, streak_date: todayIst, completed: true },
+          { onConflict: "user_id,streak_date" }
+        );
+      const { data: streakRows } = await supabase
+        .from("streak_days")
+        .select("streak_date")
+        .eq("user_id", userId)
+        .eq("completed", true);
+      streakDays = computeCurrentStreak(
+        (streakRows ?? []).map((s) => s.streak_date)
+      );
+    }
 
     return {
       ok: true,
       isCorrect: chosen === q.answer,
       answer: q.answer as OptionKey,
       explanation: q.explanation,
+      sourceLine: q.source_line,
+      todayCount: distinctToday.size,
+      streakDays,
     };
   } catch {
     return { ok: false, error: "Not saved, tap to retry" };

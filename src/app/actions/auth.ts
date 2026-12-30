@@ -63,11 +63,18 @@ export async function loginAction(rawUsername: string): Promise<LoginResult> {
         role: data.role === "admin" ? "admin" : "user",
       },
     };
-  } catch {
+  } catch (err) {
+    console.error("loginAction error:", err);
+    const detail =
+      process.env.NODE_ENV !== "production" &&
+      err &&
+      typeof err === "object" &&
+      "message" in err
+        ? ` (${String((err as { message: unknown }).message)})`
+        : "";
     return {
       ok: false,
-      error:
-        "Could not connect to the database. Check your .env.local keys and try again.",
+      error: `Could not connect to the database. Check your .env.local keys and try again.${detail}`,
     };
   }
 }

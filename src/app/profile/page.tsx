@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Flame, LogOut, Monitor, Moon, ShieldCheck, Sun } from "lucide-react";
 import { SAMPLE_LEADERBOARD } from "@/data/sample-data";
 import { useApp, type ThemePreference } from "@/context/app-context";
@@ -122,18 +123,25 @@ export default function ProfilePage() {
         </div>
       </div>
 
-      {/* Admin Notice (only shown to admin) */}
+      {/* Admin Panel Link (only shown to admin) */}
       {user.role === "admin" && (
-        <div className="mt-4 rounded-2xl border border-indigo-200 bg-primary-soft/60 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/30">
-          <p className="flex items-center gap-2 text-sm font-bold text-primary dark:text-indigo-300">
-            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            Admin Panel
-          </p>
-          <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-            User management, JSON uploads, categories, and backups will be built
-            in Stage 3.
-          </p>
-        </div>
+        <Link
+          href="/admin"
+          className="mt-4 flex min-h-[56px] items-center justify-between rounded-2xl border border-indigo-200 bg-primary-soft/60 p-4 transition-colors hover:bg-primary-soft dark:border-indigo-900/60 dark:bg-indigo-950/30"
+        >
+          <div>
+            <p className="flex items-center gap-2 text-sm font-bold text-primary dark:text-indigo-300">
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              Open Admin Panel
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+              Manage users, categories, questions, uploads, reports &amp; backup.
+            </p>
+          </div>
+          <span className="rounded-xl bg-primary px-3 py-1.5 text-xs font-semibold text-white">
+            Open
+          </span>
+        </Link>
       )}
 
       {/* Logout */}

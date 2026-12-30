@@ -117,6 +117,11 @@ ALTER TABLE resets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE streak_days ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reports ENABLE ROW LEVEL SECURITY;
 
+-- Grant server-side service_role access (anon/authenticated remain blocked)
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+
 -- Seed 13 starting categories (from PRD.md)
 INSERT INTO categories (slug, name_te, name_en, sort_order) VALUES
   ('telangana-special', 'తెలంగాణ ప్రత్యేకం', 'Telangana Special', 1),

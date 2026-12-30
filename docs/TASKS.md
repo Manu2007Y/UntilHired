@@ -15,9 +15,9 @@ Do one stage at a time. Stop after each for testing and approval.
 - **Check:** unknown name shows the error; capitals and spaces are ignored
 
 ## Stage 3: Admin panel
-- [ ] Manage users, categories, subcategories and questions
-- [ ] JSON upload with preview, duplicates, errors and language warning
-- [ ] Confirmations and backup download
+- [x] Manage users, categories, subcategories and questions
+- [x] JSON upload with preview, duplicates, errors and language warning
+- [x] Confirmations and backup download
 - **Check:** a mixed-month file sorts correctly; a broken file is rejected; a new category has 12 months
 
 ## Stage 4: Practice

@@ -75,9 +75,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               {user.role === "admin" && (
                 <Link
-                  href="/profile"
-                  title="Admin Panel (available in Stage 3)"
-                  className="ml-1 inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs font-semibold text-primary dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-300"
+                  href="/admin"
+                  className={cn(
+                    "ml-1 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors",
+                    pathname.startsWith("/admin")
+                      ? "border-primary bg-primary text-white"
+                      : "border-indigo-200 bg-indigo-50/70 text-primary hover:bg-indigo-100/70 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-300"
+                  )}
                 >
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                   Admin Panel

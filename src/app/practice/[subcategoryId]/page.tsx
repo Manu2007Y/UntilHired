@@ -1,22 +1,29 @@
 "use client";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import {
+  AlertCircle,
   ArrowLeft,
   Check,
   ChevronLeft,
   ChevronRight,
   Flag,
+  RefreshCw,
   RotateCcw,
   X,
 } from "lucide-react";
-import { CATEGORIES } from "@/data/categories";
-import { SAMPLE_QUESTIONS, SAMPLE_SUBCATEGORIES } from "@/data/sample-data";
+import {
+  getPracticeSetAction,
+  reportQuestionAction,
+  resetPracticeSetAction,
+  submitAnswerAction,
+} from "@/app/actions/practice";
 import { useApp } from "@/context/app-context";
 import { LanguageToggle } from "@/components/language-toggle";
 import type { OptionKey } from "@/types";
+import type { PracticeQuestionDTO } from "@/types/practice";
 import { cn } from "@/lib/utils";
 
 const OPTION_KEYS: OptionKey[] = ["A", "B", "C", "D"];
@@ -27,92 +34,157 @@ export default function PracticePage({
   params: Promise<{ subcategoryId: string }>;
 }) {
   const { subcategoryId } = use(params);
-  const {
-    language,
-    displayedAttempts,
-    recordAnswer,
-    resetSubcategory,
-    reportQuestion,
-    reportedIds,
-  } = useApp();
+  const { language, refreshStats } = useApp();
 
-  const subcategory = SAMPLE_SUBCATEGORIES.find((s) => s.id === subcategoryId);
-  const category = CATEGORIES.find((c) => c.id === subcategory?.categoryId);
+  const [subcategory, setSubcategory] = useState<{
+    id: string;
+    category_id: string;
+    name: string;
+    month: number | null;
+    year: number | null;
+  } | null>(null);
+  const [category, setCategory] = useState<{
+    id: string;
+    slug: string;
+    name_te: string;
+    name_en: string;
+  } | null>(null);
+  const [questions, setQuestions] = useState<PracticeQuestionDTO[]>([]);
+  const [reportedIds, setReportedIds] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const questions = useMemo(
-    () =>
-      SAMPLE_QUESTIONS.filter(
-        (q) => q.subcategoryId === subcategoryId && q.language === language
-      ),
-    [subcategoryId, language]
-  );
-
-  // Start at the first unanswered question when opening or switching language
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState<{
+    questionId: string;
+    chosen: OptionKey;
+  } | null>(null);
+
   const [showResetModal, setShowResetModal] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportNote, setReportNote] = useState("");
   const [reportSentToast, setReportSentToast] = useState(false);
 
-  useEffect(() => {
-    if (questions.length === 0) {
-      setCurrentIndex(0);
+  const loadSet = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    const res = await getPracticeSetAction(subcategoryId, language);
+    if (!res.ok) {
+      setLoadError(res.error);
+      setLoading(false);
       return;
     }
-    const firstUnanswered = questions.findIndex(
-      (q) => !displayedAttempts[q.id]
-    );
+
+    setSubcategory(res.subcategory);
+    setCategory(res.category);
+    setQuestions(res.questions);
+    setReportedIds(res.reportedIds);
+    setSaveError(null);
+
+    const firstUnanswered = res.questions.findIndex((q) => !q.answered);
     setCurrentIndex(firstUnanswered === -1 ? 0 : firstUnanswered);
-    // Only run on subcategory or language change so tapping an option doesn't auto-jump
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setLoading(false);
   }, [subcategoryId, language]);
 
-  if (!subcategory || !category) {
+  useEffect(() => {
+    loadSet();
+  }, [loadSet]);
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-md px-4 pt-4 md:max-w-4xl md:px-0 md:pt-0">
+        <div className="h-16 animate-pulse rounded-2xl bg-white dark:bg-slate-900" />
+        <div className="mt-4 h-72 animate-pulse rounded-2xl bg-white dark:bg-slate-900" />
+      </div>
+    );
+  }
+
+  if (loadError || !subcategory || !category) {
     return (
       <div className="mx-auto max-w-md px-4 py-10 text-center">
-        <p className="text-base font-semibold">Practice set not found.</p>
-        <Link
-          href="/"
-          className="mt-4 inline-flex min-h-[44px] items-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white"
-        >
-          Back to Home
-        </Link>
+        <p className="text-base font-semibold text-slate-800 dark:text-slate-200">
+          {loadError ?? "Practice set not found."}
+        </p>
+        <div className="mt-4 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={loadSet}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold dark:border-slate-700"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Retry
+          </button>
+          <Link
+            href="/"
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white"
+          >
+            Back to Home
+          </Link>
+        </div>
       </div>
     );
   }
 
   const currentQuestion = questions[currentIndex];
-  const answeredCount = questions.filter((q) =>
-    Boolean(displayedAttempts[q.id])
-  ).length;
+  const answeredCount = questions.filter((q) => Boolean(q.answered)).length;
   const progressPct =
     questions.length > 0
       ? Math.round((answeredCount / questions.length) * 100)
       : 0;
 
-  const currentAttempt = currentQuestion
-    ? displayedAttempts[currentQuestion.id]
-    : undefined;
+  const currentAnswered = currentQuestion?.answered;
+
+  const submitAttempt = async (questionId: string, chosen: OptionKey) => {
+    if (submitting) return;
+    setSubmitting(true);
+    setSaveError(null);
+
+    const res = await submitAnswerAction(questionId, chosen);
+    setSubmitting(false);
+
+    if (!res.ok) {
+      setSaveError({ questionId, chosen });
+      return;
+    }
+
+    setQuestions((prev) =>
+      prev.map((q) =>
+        q.id === questionId ? { ...q, answered: res.detail } : q
+      )
+    );
+    void refreshStats();
+  };
 
   const handleOptionTap = (key: OptionKey) => {
-    if (!currentQuestion || currentAttempt) return;
-    recordAnswer(currentQuestion.id, key);
+    if (!currentQuestion || currentAnswered || submitting) return;
+    submitAttempt(currentQuestion.id, key);
   };
 
-  const handleConfirmReset = () => {
-    resetSubcategory(subcategoryId, language);
-    setCurrentIndex(0);
-    setShowResetModal(false);
+  const handleConfirmReset = async () => {
+    setResetting(true);
+    const res = await resetPracticeSetAction(subcategoryId, language);
+    setResetting(false);
+    if (res.ok) {
+      setShowResetModal(false);
+      await loadSet();
+    }
   };
 
-  const handleSubmitReport = (e: React.FormEvent) => {
+  const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentQuestion) return;
-    reportQuestion(currentQuestion.id, reportNote);
-    setReportNote("");
-    setShowReportModal(false);
-    setReportSentToast(true);
-    setTimeout(() => setReportSentToast(false), 3000);
+    const res = await reportQuestionAction(currentQuestion.id, reportNote);
+    if (res.ok) {
+      setReportedIds((prev) =>
+        prev.includes(currentQuestion.id) ? prev : [...prev, currentQuestion.id]
+      );
+      setReportNote("");
+      setShowReportModal(false);
+      setReportSentToast(true);
+      setTimeout(() => setReportSentToast(false), 3000);
+    }
   };
 
   return (
@@ -122,7 +194,7 @@ export default function PracticePage({
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
-              href={`/category/${subcategory.year}/${category.id}`}
+              href={`/category/${subcategory.year ?? 2026}/${category.slug}`}
               aria-label="Back to months"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -131,13 +203,13 @@ export default function PracticePage({
 
             <div className="min-w-0">
               <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">
-                {category.nameEn} &gt; {subcategory.name.slice(0, 3)}{" "}
-                {subcategory.year}
+                {category.name_en} &gt; {subcategory.name.slice(0, 3)}{" "}
+                {subcategory.year ?? ""}
               </p>
               <p className="text-sm font-bold text-slate-900 dark:text-slate-50">
                 {questions.length > 0
                   ? `Question ${currentIndex + 1} of ${questions.length}`
-                  : `${subcategory.name} ${subcategory.year}`}
+                  : `${subcategory.name} ${subcategory.year ?? ""}`}
               </p>
             </div>
           </div>
@@ -145,7 +217,6 @@ export default function PracticePage({
           <LanguageToggle compact />
         </div>
 
-        {/* Thin Progress Bar */}
         {questions.length > 0 && (
           <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
             <div
@@ -156,7 +227,7 @@ export default function PracticePage({
         )}
       </header>
 
-      {/* Empty State for Selected Language */}
+      {/* Empty State */}
       {questions.length === 0 ? (
         <div className="mx-4 mt-6 rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm md:mx-0 dark:border-slate-800 dark:bg-[#0F172A]">
           <p className="text-base font-bold text-slate-900 dark:text-slate-50">
@@ -164,10 +235,10 @@ export default function PracticePage({
           </p>
           <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
             No {language === "te" ? "Telugu" : "English"} questions are uploaded
-            for {subcategory.name} {subcategory.year} yet.
+            for {subcategory.name} {subcategory.year ?? ""} yet.
           </p>
           <Link
-            href={`/category/${subcategory.year}/${category.id}`}
+            href={`/category/${subcategory.year ?? 2026}/${category.slug}`}
             className="mt-5 inline-flex min-h-[44px] items-center rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-white hover:bg-primary-hover"
           >
             Back to Months
@@ -181,6 +252,28 @@ export default function PracticePage({
               className="mb-3 rounded-xl border border-indigo-200 bg-primary-soft px-3.5 py-2 text-xs font-semibold text-primary dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-300"
             >
               Question reported to admin. Thank you!
+            </div>
+          )}
+
+          {saveError && saveError.questionId === currentQuestion.id && (
+            <div
+              role="alert"
+              className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+            >
+              <span className="flex items-center gap-1.5">
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Not saved, tap to retry
+              </span>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() =>
+                  submitAttempt(saveError.questionId, saveError.chosen)
+                }
+                className="min-h-[34px] rounded-lg bg-wrong px-3 py-1 text-xs font-semibold text-white"
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -201,9 +294,9 @@ export default function PracticePage({
             {/* 4 Options */}
             <div className="mt-4 space-y-2.5">
               {OPTION_KEYS.map((key) => {
-                const isChosen = currentAttempt?.chosen === key;
-                const isCorrectOption = currentQuestion.answer === key;
-                const showResult = Boolean(currentAttempt);
+                const isChosen = currentAnswered?.chosen === key;
+                const isCorrectOption = currentAnswered?.answer === key;
+                const showResult = Boolean(currentAnswered);
 
                 const isGreen = showResult && isCorrectOption;
                 const isRed = showResult && isChosen && !isCorrectOption;
@@ -212,7 +305,7 @@ export default function PracticePage({
                   <button
                     key={key}
                     type="button"
-                    disabled={showResult}
+                    disabled={showResult || submitting}
                     onClick={() => handleOptionTap(key)}
                     className={cn(
                       "flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors",
@@ -270,7 +363,7 @@ export default function PracticePage({
 
             {/* Explanation Card (<250ms reveal) */}
             <AnimatePresence>
-              {currentAttempt && (
+              {currentAnswered && (
                 <motion.div
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -278,7 +371,7 @@ export default function PracticePage({
                   transition={{ duration: 0.18 }}
                   className={cn(
                     "mt-4 rounded-xl border p-4",
-                    currentAttempt.isCorrect
+                    currentAnswered.isCorrect
                       ? "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/60 dark:bg-emerald-950/30"
                       : "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/70"
                   )}
@@ -289,7 +382,7 @@ export default function PracticePage({
                       aria-hidden="true"
                     />
                     <span>
-                      Correct Answer: {currentQuestion.answer} • Explanation:
+                      Correct Answer: {currentAnswered.answer} • Explanation:
                     </span>
                   </p>
                   <p
@@ -298,16 +391,16 @@ export default function PracticePage({
                       language === "te" && "telugu-text text-[15px]"
                     )}
                   >
-                    {currentQuestion.explanation}
+                    {currentAnswered.explanation}
                   </p>
-                  {currentQuestion.sourceLine && (
+                  {currentAnswered.sourceLine && (
                     <p
                       className={cn(
                         "mt-2 border-t border-slate-200/80 pt-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400",
                         language === "te" && "telugu-text"
                       )}
                     >
-                      From the PDF: {currentQuestion.sourceLine}
+                      From the PDF: {currentAnswered.sourceLine}
                     </p>
                   )}
                 </motion.div>
@@ -319,7 +412,10 @@ export default function PracticePage({
               <button
                 type="button"
                 disabled={currentIndex === 0}
-                onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+                onClick={() => {
+                  setSaveError(null);
+                  setCurrentIndex((i) => Math.max(0, i - 1));
+                }}
                 className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
                 <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -329,9 +425,10 @@ export default function PracticePage({
               <button
                 type="button"
                 disabled={currentIndex === questions.length - 1}
-                onClick={() =>
-                  setCurrentIndex((i) => Math.min(questions.length - 1, i + 1))
-                }
+                onClick={() => {
+                  setSaveError(null);
+                  setCurrentIndex((i) => Math.min(questions.length - 1, i + 1));
+                }}
                 className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-primary-hover disabled:opacity-40"
               >
                 Next
@@ -344,32 +441,35 @@ export default function PracticePage({
           <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
             <div className="flex flex-wrap gap-2">
               {questions.map((q, idx) => {
-                const attempt = displayedAttempts[q.id];
+                const ans = q.answered;
                 const isCurrent = idx === currentIndex;
                 return (
                   <button
                     key={q.id}
                     type="button"
-                    onClick={() => setCurrentIndex(idx)}
+                    onClick={() => {
+                      setSaveError(null);
+                      setCurrentIndex(idx);
+                    }}
                     className={cn(
                       "flex h-10 min-w-[40px] items-center justify-center gap-1 rounded-xl border px-2 text-xs font-bold transition-colors",
                       isCurrent
                         ? "border-primary bg-primary text-white"
-                        : attempt
-                          ? attempt.isCorrect
+                        : ans
+                          ? ans.isCorrect
                             ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
                             : "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
                           : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
                     )}
                   >
                     <span>{idx + 1}</span>
-                    {attempt && !isCurrent && (
-                      attempt.isCorrect ? (
+                    {ans &&
+                      !isCurrent &&
+                      (ans.isCorrect ? (
                         <Check className="h-3 w-3" aria-hidden="true" />
                       ) : (
                         <X className="h-3 w-3" aria-hidden="true" />
-                      )
-                    )}
+                      ))}
                   </button>
                 );
               })}
@@ -419,12 +519,14 @@ export default function PracticePage({
             </h2>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
               This clears the answers shown for {subcategory.name}{" "}
-              {subcategory.year} ({language === "te" ? "Telugu" : "English"}).
-              Your history, leaderboard, and streak are not changed.
+              {subcategory.year ?? ""} (
+              {language === "te" ? "Telugu" : "English"}). Your history,
+              leaderboard, and streak are not changed.
             </p>
             <div className="mt-5 flex justify-end gap-2.5">
               <button
                 type="button"
+                disabled={resetting}
                 onClick={() => setShowResetModal(false)}
                 className="min-h-[44px] rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
@@ -432,10 +534,11 @@ export default function PracticePage({
               </button>
               <button
                 type="button"
+                disabled={resetting}
                 onClick={handleConfirmReset}
-                className="min-h-[44px] rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover"
+                className="min-h-[44px] rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
               >
-                Reset Answers
+                {resetting ? "Resetting..." : "Reset Answers"}
               </button>
             </div>
           </div>

@@ -1,16 +1,22 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CalendarDays, Flame, Trophy, AlertTriangle } from "lucide-react";
-import { CATEGORIES } from "@/data/categories";
 import {
-  SAMPLE_LEADERBOARD,
-  SAMPLE_QUESTIONS,
-  SAMPLE_YEARS,
-} from "@/data/sample-data";
+  AlertTriangle,
+  ArrowRight,
+  CalendarDays,
+  Flame,
+  RefreshCw,
+  Trophy,
+} from "lucide-react";
+import { getHomeDataAction } from "@/app/actions/practice";
+import { getLeaderboardAction, getWrongAnswersAction } from "@/app/actions/stats";
 import { useApp } from "@/context/app-context";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { ProgressRing } from "@/components/ui/progress-ring";
+import type { LeaderboardEntry } from "@/types";
+import type { PublicCategory } from "@/types/practice";
 import { cn, getInitials } from "@/lib/utils";
 
 export default function HomePage() {
@@ -19,25 +25,47 @@ export default function HomePage() {
     language,
     selectedYear,
     setSelectedYear,
-    displayedAttempts,
-    latestAttempts,
     todayCount,
     streakDays,
   } = useApp();
 
+  const [years, setYears] = useState<number[]>([2026]);
+  const [categories, setCategories] = useState<PublicCategory[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [wrongCount, setWrongCount] = useState<number>(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadHome = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const [homeRes, lbRes, wrongRes] = await Promise.all([
+      getHomeDataAction(language, selectedYear),
+      getLeaderboardAction(),
+      getWrongAnswersAction(),
+    ]);
+    if (!homeRes.ok) {
+      setError(homeRes.error);
+    } else {
+      setYears(homeRes.years);
+      setCategories(homeRes.categories);
+    }
+    if (lbRes.ok) setLeaderboard(lbRes.leaderboard);
+    if (wrongRes.ok) setWrongCount(wrongRes.items.length);
+    setLoading(false);
+  }, [language, selectedYear]);
+
+  useEffect(() => {
+    loadHome();
+  }, [loadHome]);
+
   const remainingForStreak = Math.max(0, 10 - todayCount);
   const goalPct = Math.min(100, Math.round((todayCount / 10) * 100));
 
-  const wrongCount = Object.values(latestAttempts).filter(
-    (a) => !a.isCorrect
-  ).length;
-
-  const topThree = SAMPLE_LEADERBOARD.slice(0, 3);
+  const topThree = leaderboard.slice(0, 3);
   const currentUserRank =
-    SAMPLE_LEADERBOARD.findIndex((e) => e.userId === user?.id) + 1;
-  const currentUserEntry = SAMPLE_LEADERBOARD.find(
-    (e) => e.userId === user?.id
-  );
+    leaderboard.findIndex((e) => e.userId === user?.id) + 1;
+  const currentUserEntry = leaderboard.find((e) => e.userId === user?.id);
 
   return (
     <div className="mx-auto max-w-md px-4 pt-4 md:max-w-none md:px-0 md:pt-0">
@@ -78,11 +106,10 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Main Content Grid (1 col on phone, 2 cols on desktop) */}
+      {/* Main Content Grid */}
       <div className="mt-5 grid grid-cols-1 gap-6 md:mt-6 md:grid-cols-12">
         {/* Left: Years -> Topics */}
         <div className="md:col-span-8">
-          {/* Step 1: Year Selector */}
           <div className="mb-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <CalendarDays
@@ -99,7 +126,7 @@ export default function HomePage() {
               aria-label="Select year"
               className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-800 dark:bg-[#0F172A]"
             >
-              {SAMPLE_YEARS.map((yr) => (
+              {years.map((yr) => (
                 <button
                   key={yr}
                   type="button"
@@ -117,74 +144,90 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Step 2: 13 Category Cards */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
-            {CATEGORIES.map((category) => {
-              const catQuestions = SAMPLE_QUESTIONS.filter(
-                (q) =>
-                  q.categoryId === category.id &&
-                  q.year === selectedYear &&
-                  q.language === language
-              );
-              const total = catQuestions.length;
-              const solved = catQuestions.filter(
-                (q) => Boolean(displayedAttempts[q.id])
-              ).length;
-              const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
+          {error ? (
+            <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center dark:border-red-900/60 dark:bg-red-950/30">
+              <p className="text-sm font-semibold text-red-800 dark:text-red-200">
+                {error}
+              </p>
+              <button
+                type="button"
+                onClick={loadHome}
+                className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-white"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                Retry
+              </button>
+            </div>
+          ) : loading ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-[88px] animate-pulse rounded-2xl border border-slate-200 bg-white/80 dark:border-slate-800 dark:bg-slate-900/60"
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
+              {categories.map((category) => {
+                const pct =
+                  category.total > 0
+                    ? Math.round((category.solved / category.total) * 100)
+                    : 0;
 
-              return (
-                <Link
-                  key={category.id}
-                  href={`/category/${selectedYear}/${category.id}`}
-                  className={cn(
-                    "group flex min-h-[84px] items-center justify-between gap-3 rounded-2xl border p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]",
-                    category.theme.cardBg,
-                    category.theme.cardBorder
-                  )}
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <div
-                      className={cn(
-                        "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
-                        category.theme.iconBg,
-                        category.theme.iconText
-                      )}
-                    >
-                      <CategoryIcon
-                        name={category.iconName}
-                        className="h-5 w-5"
-                      />
+                return (
+                  <Link
+                    key={category.id}
+                    href={`/category/${selectedYear}/${category.slug}`}
+                    className={cn(
+                      "group flex min-h-[84px] items-center justify-between gap-3 rounded-2xl border p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99]",
+                      category.theme.cardBg,
+                      category.theme.cardBorder
+                    )}
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div
+                        className={cn(
+                          "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                          category.theme.iconBg,
+                          category.theme.iconText
+                        )}
+                      >
+                        <CategoryIcon
+                          name={category.iconName}
+                          className="h-5 w-5"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="telugu-text text-[15px] font-semibold leading-snug text-slate-900 dark:text-slate-50">
+                          {category.nameTe}
+                        </p>
+                        <p className="mt-0.5 text-sm font-medium leading-snug text-slate-700 dark:text-slate-300">
+                          {category.nameEn}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          {category.total > 0
+                            ? `${category.solved}/${category.total} solved`
+                            : "0 questions · Coming soon"}
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="min-w-0">
-                      <p className="telugu-text text-[15px] font-semibold leading-snug text-slate-900 dark:text-slate-50">
-                        {category.nameTe}
-                      </p>
-                      <p className="mt-0.5 text-sm font-medium leading-snug text-slate-700 dark:text-slate-300">
-                        {category.nameEn}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        {total > 0
-                          ? `${solved}/${total} solved`
-                          : "0 questions · Coming soon"}
-                      </p>
-                    </div>
-                  </div>
-
-                  <ProgressRing
-                    percentage={pct}
-                    color={category.theme.ringColor}
-                    size={48}
-                  />
-                </Link>
-              );
-            })}
-          </div>
+                    <ProgressRing
+                      percentage={pct}
+                      color={category.theme.ringColor}
+                      size={48}
+                    />
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* Right: Desktop Summary Cards (matches design-system.png) */}
+        {/* Right: Desktop Summary Cards */}
         <aside className="hidden md:col-span-4 md:flex md:flex-col md:gap-4">
-          {/* Leaderboard Summary */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
@@ -232,7 +275,6 @@ export default function HomePage() {
             )}
           </div>
 
-          {/* Wrong Answers Summary */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
             <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-50">
               <AlertTriangle
@@ -257,7 +299,6 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Streak Summary */}
           <div className="rounded-2xl border border-amber-200/80 bg-streak-soft/50 p-5 shadow-sm dark:border-amber-900/50 dark:bg-amber-950/20">
             <div className="flex items-center justify-between">
               <div>

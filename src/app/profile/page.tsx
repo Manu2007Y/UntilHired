@@ -1,8 +1,9 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Flame, LogOut, Monitor, Moon, ShieldCheck, Sun } from "lucide-react";
-import { SAMPLE_LEADERBOARD } from "@/data/sample-data";
+import { getProfileStatsAction } from "@/app/actions/stats";
 import { useApp, type ThemePreference } from "@/context/app-context";
 import { cn, getInitials } from "@/lib/utils";
 
@@ -18,14 +19,25 @@ const THEME_OPTIONS: {
 
 export default function ProfilePage() {
   const { user, logout, theme, setTheme, streakDays } = useApp();
-
-  if (!user) return null;
-
-  const stats = SAMPLE_LEADERBOARD.find((e) => e.userId === user.id) ?? {
+  const [stats, setStats] = useState({
     solved: 0,
     accuracy: 0,
     streak: streakDays,
-  };
+  });
+
+  useEffect(() => {
+    getProfileStatsAction().then((res) => {
+      if (res.ok) {
+        setStats({
+          solved: res.solved,
+          accuracy: res.accuracy,
+          streak: res.streak,
+        });
+      }
+    });
+  }, []);
+
+  if (!user) return null;
 
   return (
     <div className="mx-auto max-w-md px-4 pt-4 md:max-w-3xl md:px-0 md:pt-0">

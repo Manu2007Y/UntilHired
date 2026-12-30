@@ -1,13 +1,13 @@
 "use client";
 
-import { use } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, Clock } from "lucide-react";
-import { CATEGORIES } from "@/data/categories";
-import { SAMPLE_QUESTIONS, SAMPLE_SUBCATEGORIES } from "@/data/sample-data";
+import { ArrowLeft, ChevronRight, Clock, RefreshCw } from "lucide-react";
+import { getCategoryMonthsAction } from "@/app/actions/practice";
 import { useApp } from "@/context/app-context";
 import { LanguageToggle } from "@/components/language-toggle";
 import { CategoryIcon } from "@/components/ui/category-icon";
+import type { PublicCategory, PublicSubcategory } from "@/types/practice";
 import { cn } from "@/lib/utils";
 
 export default function CategoryMonthsPage({
@@ -17,29 +17,71 @@ export default function CategoryMonthsPage({
 }) {
   const { year: yearParam, categoryId } = use(params);
   const year = Number(yearParam) || 2026;
+  const { language } = useApp();
 
-  const { language, displayedAttempts } = useApp();
-  const category = CATEGORIES.find((c) => c.id === categoryId);
+  const [category, setCategory] = useState<PublicCategory | null>(null);
+  const [subcategories, setSubcategories] = useState<PublicSubcategory[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  if (!category) {
+  const loadMonths = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const res = await getCategoryMonthsAction(year, categoryId, language);
+    if (!res.ok) {
+      setError(res.error);
+    } else {
+      setCategory(res.category);
+      setSubcategories(res.subcategories);
+    }
+    setLoading(false);
+  }, [year, categoryId, language]);
+
+  useEffect(() => {
+    loadMonths();
+  }, [loadMonths]);
+
+  if (loading) {
     return (
-      <div className="mx-auto max-w-md px-4 py-10 text-center">
-        <p className="text-base font-semibold text-slate-800 dark:text-slate-200">
-          Category not found.
-        </p>
-        <Link
-          href="/"
-          className="mt-4 inline-flex min-h-[44px] items-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white"
-        >
-          Back to Home
-        </Link>
+      <div className="mx-auto max-w-md px-4 pt-4 md:max-w-none md:px-0 md:pt-0">
+        <div className="h-16 animate-pulse rounded-2xl bg-white dark:bg-slate-900" />
+        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-[72px] animate-pulse rounded-2xl bg-white dark:bg-slate-900"
+            />
+          ))}
+        </div>
       </div>
     );
   }
 
-  const months = SAMPLE_SUBCATEGORIES.filter(
-    (s) => s.categoryId === category.id && s.year === year
-  ).sort((a, b) => a.order - b.order);
+  if (error || !category) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-10 text-center">
+        <p className="text-base font-semibold text-slate-800 dark:text-slate-200">
+          {error ?? "Category not found."}
+        </p>
+        <div className="mt-4 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={loadMonths}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold dark:border-slate-700"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Retry
+          </button>
+          <Link
+            href="/"
+            className="inline-flex min-h-[44px] items-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white"
+          >
+            Back to Home
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-md md:max-w-none">
@@ -99,17 +141,11 @@ export default function CategoryMonthsPage({
 
         {/* Month List */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {months.map((sub) => {
-            const subQuestions = SAMPLE_QUESTIONS.filter(
-              (q) => q.subcategoryId === sub.id && q.language === language
-            );
-            const total = subQuestions.length;
-            const solved = subQuestions.filter((q) =>
-              Boolean(displayedAttempts[q.id])
-            ).length;
-            const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
+          {subcategories.map((sub) => {
+            const pct =
+              sub.total > 0 ? Math.round((sub.solved / sub.total) * 100) : 0;
 
-            if (total === 0) {
+            if (sub.total === 0) {
               return (
                 <div
                   key={sub.id}
@@ -117,7 +153,7 @@ export default function CategoryMonthsPage({
                 >
                   <div>
                     <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                      {sub.name} {sub.year}
+                      {sub.name} {sub.year ?? ""}
                     </p>
                     <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                       <Clock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -137,10 +173,10 @@ export default function CategoryMonthsPage({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-bold text-slate-900 dark:text-slate-50">
-                      {sub.name} {sub.year}
+                      {sub.name} {sub.year ?? ""}
                     </p>
                     <span className="text-xs font-semibold text-primary dark:text-indigo-400">
-                      {solved}/{total}
+                      {sub.solved}/{sub.total}
                     </span>
                   </div>
                   <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">

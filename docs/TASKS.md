@@ -21,15 +21,15 @@ Do one stage at a time. Stop after each for testing and approval.
 - **Check:** a mixed-month file sorts correctly; a broken file is rejected; a new category has 12 months
 
 ## Stage 4: Practice
-- [ ] Answer flow, explanation, number grid, resume
-- [ ] Reset, progress, retry on failed save
-- [ ] Language switch, "0 questions · Coming soon"
+- [x] Answer flow, explanation, number grid, resume
+- [x] Reset, progress, retry on failed save
+- [x] Language switch, "0 questions · Coming soon"
 - **Check:** answer is not visible to the browser before tapping; double tap counts once
 
 ## Stage 5: Streak, leaderboard and extras
-- [ ] Streak with India time
-- [ ] All-time leaderboard
-- [ ] Wrong Answers and Report question
+- [x] Streak with India time
+- [x] All-time leaderboard
+- [x] Wrong Answers and Report question
 - **Check:** 10 questions gives a streak day; reset and re-solve adds nothing to the leaderboard; edits and deletions behave as in PRD section 11
 
 ## Stage 6: Launch

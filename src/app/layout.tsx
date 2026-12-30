@@ -3,6 +3,7 @@ import { Inter, Noto_Sans_Telugu } from "next/font/google";
 import { MotionConfig } from "motion/react";
 import { AppProvider } from "@/context/app-context";
 import { AppShell } from "@/components/app-shell";
+import { PwaRegister } from "@/components/pwa-register";
 import { getSessionUser } from "@/lib/session";
 import "./globals.css";
 
@@ -25,6 +26,11 @@ export const metadata: Metadata = {
   title: "UntilHired",
   description:
     "Private current affairs MCQ practice in Telugu and English for friends.",
+  appleWebApp: {
+    capable: true,
+    title: "UntilHired",
+    statusBarStyle: "default",
+  },
 };
 
 export const viewport: Viewport = {
@@ -50,6 +56,7 @@ export default async function RootLayout({
       className={`${inter.variable} ${notoSansTelugu.variable}`}
     >
       <body className="font-sans">
+        <PwaRegister />
         <MotionConfig reducedMotion="user">
           <AppProvider initialUser={initialUser}>
             <AppShell>{children}</AppShell>

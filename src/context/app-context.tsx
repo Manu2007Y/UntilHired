@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { loginAction, logoutAction } from "@/app/actions/auth";
+import { getUserHeaderStatsAction } from "@/app/actions/stats";
 import {
   INITIAL_SAMPLE_ATTEMPTS,
   SAMPLE_QUESTIONS,
@@ -39,6 +40,7 @@ interface AppContextValue {
 
   todayCount: number;
   streakDays: number;
+  refreshStats: () => Promise<void>;
   reportedIds: string[];
   reportQuestion: (questionId: string, note: string) => void;
 }
@@ -64,9 +66,26 @@ export function AppProvider({
   const [latestAttempts, setLatestAttempts] = useState<
     Record<string, AttemptRecord>
   >(INITIAL_SAMPLE_ATTEMPTS);
-  const [todayCount, setTodayCount] = useState<number>(6);
-  const [streakDays] = useState<number>(7);
+  const [todayCount, setTodayCount] = useState<number>(0);
+  const [streakDays, setStreakDays] = useState<number>(0);
   const [reportedIds, setReportedIds] = useState<string[]>([]);
+
+  const refreshStats = async () => {
+    const res = await getUserHeaderStatsAction();
+    if (res.ok) {
+      setTodayCount(res.todayCount);
+      setStreakDays(res.streakDays);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      refreshStats();
+    } else {
+      setTodayCount(0);
+      setStreakDays(0);
+    }
+  }, [user]);
 
   // Load persisted theme preference
   useEffect(() => {
@@ -175,6 +194,7 @@ export function AppProvider({
         resetSubcategory,
         todayCount,
         streakDays,
+        refreshStats,
         reportedIds,
         reportQuestion,
       }}

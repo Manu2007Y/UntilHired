@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { CATEGORIES } from "@/data/categories";
-import { getSessionUser } from "@/lib/session";
+import { getSessionUser, getSessionUserIdFromCookie } from "@/lib/session";
 import {
   computeCurrentStreak,
   getIstDateString,
@@ -593,8 +593,8 @@ export async function submitAnswerAction(
     }
   | { ok: false; error: string }
 > {
-  const user = await getSessionUser();
-  if (!user) return { ok: false, error: "Please log in again." };
+  const userId = await getSessionUserIdFromCookie();
+  if (!userId) return { ok: false, error: "Please log in again." };
 
   const parsed = SubmitSchema.safeParse({ questionId, chosen });
   if (!parsed.success) return { ok: false, error: "Invalid answer." };
@@ -604,7 +604,52 @@ export async function submitAnswerAction(
     const todayIst = getIstDateString();
     const { startIso, endIso } = getIstDayUtcBounds(todayIst);
 
-    // Fetch question, existing attempts for this question, user resets, and today's attempts in parallel
+    // Fast path: 1 single PostgreSQL RPC round-trip
+    if (typeof supabase.rpc === "function") {
+      const { data: rpcData, error: rpcErr } = await supabase.rpc(
+        "submit_practice_answer",
+        {
+          p_user_id: userId,
+          p_question_id: questionId,
+          p_chosen: chosen,
+          p_today_ist: todayIst,
+          p_start_utc: startIso,
+          p_end_utc: endIso,
+        }
+      );
+
+      if (!rpcErr && rpcData && typeof rpcData === "object") {
+        const r = rpcData as {
+          ok?: boolean;
+          error?: string;
+          chosen?: OptionKey;
+          isCorrect?: boolean;
+          answer?: OptionKey;
+          explanation?: string;
+          sourceLine?: string | null;
+          todayCount?: number;
+        };
+        if (!r.ok) {
+          return { ok: false, error: r.error ?? "Not saved, tap to retry" };
+        }
+        return {
+          ok: true,
+          detail: {
+            chosen: r.chosen!,
+            isCorrect: Boolean(r.isCorrect),
+            answer: r.answer!,
+            explanation: r.explanation ?? "",
+            sourceLine: r.sourceLine ?? null,
+          },
+          todayCount: r.todayCount,
+        };
+      }
+    }
+
+    // Fallback path (used in E2E mock or before RPC migration is run)
+    const user = await getSessionUser();
+    if (!user) return { ok: false, error: "Please log in again." };
+
     const [qRes, existingAttemptsRes, resetsRes, todayAttemptsRes] =
       await Promise.all([
         supabase

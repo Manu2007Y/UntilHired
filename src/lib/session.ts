@@ -105,6 +105,19 @@ export async function ensureFirstAdminSeeded(): Promise<void> {
   });
 }
 
+export async function getSessionUserIdFromCookie(): Promise<string | null> {
+  try {
+    if (!process.env.SESSION_SECRET) return null;
+    const cookieStore = await cookies();
+    const token = cookieStore.get(COOKIE_NAME)?.value;
+    if (!token) return null;
+    const verified = verifySessionToken(token);
+    return verified?.userId ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Reads the signed cookie and rechecks that the user still exists in Supabase.
  * Role is always read fresh from the database.

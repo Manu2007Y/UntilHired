@@ -16,25 +16,48 @@ export default function CategoryMonthsPage({
 }) {
   const { year: yearParam, categoryId } = use(params);
   const year = Number(yearParam) || 2026;
-  const { language } = useApp();
+  const { language, homeCache } = useApp();
 
-  const [category, setCategory] = useState<PublicCategory | null>(null);
-  const [subcategories, setSubcategories] = useState<PublicSubcategory[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedCategory =
+    homeCache?.key === `${language}-${year}`
+      ? homeCache.categories.find(
+          (c) => c.id === categoryId || c.slug === categoryId
+        ) ?? null
+      : null;
+  const cachedSubcategories =
+    cachedCategory && homeCache?.subcategoriesByCatId
+      ? homeCache.subcategoriesByCatId[cachedCategory.id] ?? null
+      : null;
+
+  const [category, setCategory] = useState<PublicCategory | null>(
+    cachedCategory
+  );
+  const [subcategories, setSubcategories] = useState<PublicSubcategory[]>(
+    cachedSubcategories ?? []
+  );
+  const [loading, setLoading] = useState(
+    !(cachedCategory && cachedSubcategories)
+  );
   const [error, setError] = useState<string | null>(null);
 
+  const hasInitialCache = Boolean(cachedCategory && cachedSubcategories);
+
   const loadMonths = useCallback(async () => {
-    setLoading(true);
+    if (!hasInitialCache) {
+      setLoading(true);
+    }
     setError(null);
     const res = await getCategoryMonthsAction(year, categoryId, language);
     if (!res.ok) {
-      setError(res.error);
+      if (!hasInitialCache) {
+        setError(res.error);
+      }
     } else {
       setCategory(res.category);
       setSubcategories(res.subcategories);
     }
     setLoading(false);
-  }, [year, categoryId, language]);
+  }, [year, categoryId, language, hasInitialCache]);
 
   useEffect(() => {
     loadMonths();

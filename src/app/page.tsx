@@ -69,6 +69,7 @@ export default function HomePage() {
         key: cacheKey,
         years: res.years,
         categories: res.categories,
+        subcategoriesByCatId: res.subcategoriesByCatId,
         leaderboard: res.leaderboard,
         wrongCount: res.wrongCount,
       });

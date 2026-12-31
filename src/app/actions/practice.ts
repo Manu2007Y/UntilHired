@@ -131,6 +131,8 @@ export async function getHomeBundleAction(language: Language, year: number) {
     const subToCatMap = new Map(subsForYear.map((s) => [s.id, s.category_id]));
     const totalByCat = new Map<string, number>();
     const solvedByCat = new Map<string, number>();
+    const totalBySub = new Map<string, number>();
+    const solvedBySub = new Map<string, number>();
     let wrongCount = 0;
 
     for (const q of qsRes.data ?? []) {
@@ -144,10 +146,40 @@ export async function getHomeBundleAction(language: Language, year: number) {
       if (!catId) continue;
 
       totalByCat.set(catId, (totalByCat.get(catId) ?? 0) + 1);
+      totalBySub.set(
+        q.subcategory_id,
+        (totalBySub.get(q.subcategory_id) ?? 0) + 1
+      );
       const resetTs = latestResetMap.get(q.subcategory_id) ?? 0;
       const times = attemptTimesForUser.get(q.id) ?? [];
       if (times.some((t) => t > resetTs)) {
         solvedByCat.set(catId, (solvedByCat.get(catId) ?? 0) + 1);
+        solvedBySub.set(
+          q.subcategory_id,
+          (solvedBySub.get(q.subcategory_id) ?? 0) + 1
+        );
+      }
+    }
+
+    const subcategoriesByCatId: Record<string, PublicSubcategory[]> = {};
+    const sortedSubs = [...subsForYear].sort(
+      (a, b) => a.sort_order - b.sort_order
+    );
+    for (const s of sortedSubs) {
+      const dto: PublicSubcategory = {
+        id: s.id,
+        categoryId: s.category_id,
+        name: s.name,
+        month: s.month,
+        year: s.year,
+        sortOrder: s.sort_order,
+        total: totalBySub.get(s.id) ?? 0,
+        solved: solvedBySub.get(s.id) ?? 0,
+      };
+      if (!subcategoriesByCatId[s.category_id]) {
+        subcategoriesByCatId[s.category_id] = [dto];
+      } else {
+        subcategoriesByCatId[s.category_id].push(dto);
       }
     }
 
@@ -210,6 +242,7 @@ export async function getHomeBundleAction(language: Language, year: number) {
       ok: true as const,
       years,
       categories,
+      subcategoriesByCatId,
       leaderboard,
       wrongCount,
       todayCount: todayDistinctForUser.size,
@@ -337,8 +370,8 @@ export async function getCategoryMonthsAction(
   categoryIdOrSlug: string,
   language: Language
 ) {
-  const user = await getSessionUser();
-  if (!user) return { ok: false as const, error: "Not logged in" };
+  const userId = await getSessionUserIdFromCookie();
+  if (!userId) return { ok: false as const, error: "Not logged in" };
 
   try {
     const supabase = getSupabaseServer();
@@ -347,55 +380,51 @@ export async function getCategoryMonthsAction(
         categoryIdOrSlug
       );
 
+    // Fetch category + subcategories + questions + resets + attempts in 1 parallel round-trip
     const catQuery = supabase
       .from("categories")
       .select("id, slug, name_te, name_en, sort_order");
-    const { data: cat, error: catErr } = isUuid
-      ? await catQuery.eq("id", categoryIdOrSlug).maybeSingle()
-      : await catQuery.eq("slug", categoryIdOrSlug).maybeSingle();
 
-    if (catErr || !cat) {
+    const [catRes, subsRes, qsRes, resetsRes, attemptsRes] = await Promise.all([
+      isUuid
+        ? catQuery.eq("id", categoryIdOrSlug).maybeSingle()
+        : catQuery.eq("slug", categoryIdOrSlug).maybeSingle(),
+      supabase
+        .from("subcategories")
+        .select("id, category_id, name, month, year, sort_order")
+        .or(`year.eq.${year},year.is.null`)
+        .order("sort_order", { ascending: true }),
+      supabase
+        .from("questions")
+        .select("id, subcategory_id")
+        .eq("language", language)
+        .eq("is_deleted", false),
+      supabase
+        .from("resets")
+        .select("subcategory_id, reset_at")
+        .eq("user_id", userId)
+        .eq("language", language)
+        .order("reset_at", { ascending: false }),
+      supabase
+        .from("attempts")
+        .select("question_id, created_at")
+        .eq("user_id", userId),
+    ]);
+
+    const cat = catRes.data;
+    if (catRes.error || !cat) {
       return { ok: false as const, error: "Category not found" };
     }
-
-    const { data: subs, error: subErr } = await supabase
-      .from("subcategories")
-      .select("id, category_id, name, month, year, sort_order")
-      .eq("category_id", cat.id)
-      .or(`year.eq.${year},year.is.null`)
-      .order("sort_order", { ascending: true });
-
-    if (subErr) {
+    if (subsRes.error) {
       return { ok: false as const, error: "Could not load months." };
     }
 
-    const subIds = (subs ?? []).map((s) => s.id);
-    const [qsRes, resetsRes, attemptsRes] =
-      subIds.length > 0
-        ? await Promise.all([
-            supabase
-              .from("questions")
-              .select("id, subcategory_id")
-              .in("subcategory_id", subIds)
-              .eq("language", language)
-              .eq("is_deleted", false),
-            supabase
-              .from("resets")
-              .select("subcategory_id, reset_at")
-              .eq("user_id", user.id)
-              .eq("language", language)
-              .in("subcategory_id", subIds)
-              .order("reset_at", { ascending: false }),
-            supabase
-              .from("attempts")
-              .select("question_id, created_at")
-              .eq("user_id", user.id),
-          ])
-        : [{ data: [] }, { data: [] }, { data: [] }];
+    const subs = (subsRes.data ?? []).filter((s) => s.category_id === cat.id);
+    const subIdSet = new Set(subs.map((s) => s.id));
 
     const latestResetMap = new Map<string, number>();
     for (const r of resetsRes.data ?? []) {
-      if (!latestResetMap.has(r.subcategory_id)) {
+      if (subIdSet.has(r.subcategory_id) && !latestResetMap.has(r.subcategory_id)) {
         latestResetMap.set(r.subcategory_id, new Date(r.reset_at).getTime());
       }
     }
@@ -412,6 +441,7 @@ export async function getCategoryMonthsAction(
     const solvedBySub = new Map<string, number>();
 
     for (const q of qsRes.data ?? []) {
+      if (!subIdSet.has(q.subcategory_id)) continue;
       totalBySub.set(q.subcategory_id, (totalBySub.get(q.subcategory_id) ?? 0) + 1);
       const resetTs = latestResetMap.get(q.subcategory_id) ?? 0;
       const times = attemptTimesMap.get(q.id) ?? [];
@@ -436,7 +466,7 @@ export async function getCategoryMonthsAction(
       solved: 0,
     };
 
-    const subcategories: PublicSubcategory[] = (subs ?? []).map((s) => ({
+    const subcategories: PublicSubcategory[] = subs.map((s) => ({
       id: s.id,
       categoryId: s.category_id,
       name: s.name,

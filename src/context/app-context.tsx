@@ -18,7 +18,7 @@ import type {
   OptionKey,
   SampleUser,
 } from "@/types";
-import type { PublicCategory } from "@/types/practice";
+import type { PublicCategory, PublicSubcategory } from "@/types/practice";
 
 export type ThemePreference = "light" | "dark";
 
@@ -26,6 +26,7 @@ export interface HomeBundleCache {
   key: string;
   years: number[];
   categories: PublicCategory[];
+  subcategoriesByCatId?: Record<string, PublicSubcategory[]>;
   leaderboard: LeaderboardEntry[];
   wrongCount: number;
 }

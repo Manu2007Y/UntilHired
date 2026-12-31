@@ -2,7 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 interface MockData {
   users: { id: string; username: string; display_name: string }[];
-  questions: { id: string; answer: string; is_deleted?: boolean }[];
+  categories: { id: string; slug: string; name_en: string; sort_order: number }[];
+  subcategories: { id: string; category_id: string }[];
+  questions: {
+    id: string;
+    answer: string;
+    subcategory_id?: string;
+    is_deleted?: boolean;
+  }[];
   attempts: {
     user_id: string;
     question_id: string;
@@ -61,6 +68,20 @@ vi.mock("@/lib/supabase-server", () => ({
           }),
         };
       }
+      if (table === "categories") {
+        return {
+          select: () => ({
+            order: () =>
+              Promise.resolve({ data: mockDb.categories, error: null }),
+          }),
+        };
+      }
+      if (table === "subcategories") {
+        return {
+          select: () =>
+            Promise.resolve({ data: mockDb.subcategories, error: null }),
+        };
+      }
       return {};
     },
   }),
@@ -78,9 +99,27 @@ describe("leaderboard ranking, accuracy, and admin edits/deletions", () => {
         { id: "u2", username: "bharat", display_name: "Bharat" },
         { id: "u3", username: "charan", display_name: "Charan" },
       ],
+      categories: [
+        {
+          id: "c1",
+          slug: "telangana-special",
+          name_en: "Telangana Special",
+          sort_order: 1,
+        },
+        {
+          id: "c2",
+          slug: "sports",
+          name_en: "Sports",
+          sort_order: 2,
+        },
+      ],
+      subcategories: [
+        { id: "s1", category_id: "c1" },
+        { id: "s2", category_id: "c2" },
+      ],
       questions: [
-        { id: "q1", answer: "A" },
-        { id: "q2", answer: "B" },
+        { id: "q1", answer: "A", subcategory_id: "s1" },
+        { id: "q2", answer: "B", subcategory_id: "s1" },
       ],
       attempts: [],
       streak_days: [],
@@ -210,5 +249,28 @@ describe("leaderboard ranking, accuracy, and admin edits/deletions", () => {
       accuracy: 0,
       streak: 0,
     });
+    // Category breakdown includes both solved and 0-solved categories
+    expect(
+      leaderboard.find((e) => e.username === "anita")?.categoryBreakdown
+    ).toEqual([
+      {
+        categoryId: "c1",
+        slug: "telangana-special",
+        nameEn: "Telangana Special",
+        sortOrder: 1,
+        solved: 1,
+        total: 1,
+        accuracy: 100,
+      },
+      {
+        categoryId: "c2",
+        slug: "sports",
+        nameEn: "Sports",
+        sortOrder: 2,
+        solved: 0,
+        total: 0,
+        accuracy: 0,
+      },
+    ]);
   });
 });

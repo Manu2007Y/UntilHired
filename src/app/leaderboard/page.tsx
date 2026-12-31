@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Crown, Flame, RefreshCw } from "lucide-react";
+import { Crown, Flame, RefreshCw, X } from "lucide-react";
 import { getLeaderboardAction } from "@/app/actions/stats";
+import { CATEGORIES } from "@/data/categories";
+import { CategoryIcon } from "@/components/ui/category-icon";
 import { useApp } from "@/context/app-context";
 import type { LeaderboardEntry } from "@/types";
 import { cn, getInitials } from "@/lib/utils";
@@ -12,6 +14,10 @@ export default function LeaderboardPage() {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedUser, setSelectedUser] = useState<{
+    entry: LeaderboardEntry;
+    rank: number;
+  } | null>(null);
 
   const loadLeaderboard = useCallback(async () => {
     setLoading(true);
@@ -28,6 +34,15 @@ export default function LeaderboardPage() {
   useEffect(() => {
     loadLeaderboard();
   }, [loadLeaderboard]);
+
+  useEffect(() => {
+    if (!selectedUser) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedUser(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedUser]);
 
   const first = entries[0];
   const second = entries[1];
@@ -82,10 +97,12 @@ export default function LeaderboardPage() {
               if (!entry) return <div key={rank} />;
               const isMe = entry.userId === user?.id;
               return (
-                <div
+                <button
                   key={entry.userId}
+                  type="button"
+                  onClick={() => setSelectedUser({ entry, rank })}
                   className={cn(
-                    "relative flex flex-col items-center rounded-2xl border bg-white p-3 text-center shadow-sm dark:bg-[#0F172A]",
+                    "relative flex w-full cursor-pointer flex-col items-center rounded-2xl border bg-white p-3 text-center shadow-sm transition-colors hover:border-primary/40 dark:bg-[#0F172A] dark:hover:border-indigo-500/40",
                     elevated
                       ? "border-amber-300 pb-4 pt-5 ring-1 ring-amber-200 dark:border-amber-700/70 dark:ring-amber-900/50"
                       : "border-slate-200 py-3 dark:border-slate-800",
@@ -130,7 +147,7 @@ export default function LeaderboardPage() {
                     />
                     {entry.streak}
                   </span>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -148,10 +165,12 @@ export default function LeaderboardPage() {
                   const rank = idx + 4;
                   const isMe = entry.userId === user?.id;
                   return (
-                    <div
+                    <button
                       key={entry.userId}
+                      type="button"
+                      onClick={() => setSelectedUser({ entry, rank })}
                       className={cn(
-                        "flex min-h-[60px] items-center justify-between gap-3 px-4 py-2.5",
+                        "flex min-h-[60px] w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/60",
                         isMe && "bg-primary-soft/70 dark:bg-indigo-950/40"
                       )}
                     >
@@ -181,13 +200,128 @@ export default function LeaderboardPage() {
                         />
                         {entry.streak}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
             </div>
           )}
         </>
+      )}
+
+      {/* Category Breakdown Modal */}
+      {selectedUser && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="lb-breakdown-title"
+          onClick={() => setSelectedUser(null)}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-xl sm:rounded-2xl dark:border-slate-800 dark:bg-[#0F172A]"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-bold text-primary dark:bg-indigo-950 dark:text-indigo-300">
+                  {getInitials(selectedUser.entry.displayName)}
+                </div>
+                <div className="min-w-0">
+                  <h2
+                    id="lb-breakdown-title"
+                    className="truncate text-base font-bold text-slate-900 dark:text-slate-50"
+                  >
+                    {selectedUser.entry.userId === user?.id
+                      ? `You (${selectedUser.entry.displayName})`
+                      : selectedUser.entry.displayName}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Rank #{selectedUser.rank} • {selectedUser.entry.solved}{" "}
+                    Solved • {selectedUser.entry.accuracy}% Acc
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setSelectedUser(null)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto px-5 py-4">
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Category Breakdown (Telugu &amp; English)
+              </p>
+
+              {(selectedUser.entry.categoryBreakdown ?? []).length === 0 ? (
+                <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                  No categories found.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {(selectedUser.entry.categoryBreakdown ?? []).map((cat) => {
+                    const visual =
+                      CATEGORIES.find((c) => c.id === cat.slug) ??
+                      CATEGORIES[(cat.sortOrder - 1) % CATEGORIES.length] ??
+                      CATEGORIES[0];
+                    const pct =
+                      cat.total > 0
+                        ? Math.min(100, Math.round((cat.solved / cat.total) * 100))
+                        : 0;
+
+                    return (
+                      <div
+                        key={cat.categoryId}
+                        className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/60"
+                      >
+                        <div className="flex items-center justify-between gap-2.5">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <div
+                              className={cn(
+                                "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+                                visual.theme.iconBg,
+                                visual.theme.iconText
+                              )}
+                            >
+                              <CategoryIcon
+                                name={visual.iconName}
+                                className="h-4 w-4"
+                              />
+                            </div>
+                            <p className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                              {cat.nameEn}
+                            </p>
+                          </div>
+
+                          <div className="shrink-0 text-right">
+                            <p className="text-xs font-bold text-slate-900 dark:text-slate-50">
+                              {cat.solved} / {cat.total}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {cat.accuracy}% acc
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-primary transition-all duration-300"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

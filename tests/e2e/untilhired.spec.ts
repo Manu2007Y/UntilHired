@@ -134,11 +134,20 @@ test.describe("UntilHired E2E", () => {
     ).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Musi/i })).toBeEnabled();
 
-    // Leaderboard solved count must still be 1
+    // Leaderboard solved count must still be 1, and tapping user opens category breakdown
     await page.goto("/leaderboard");
-    const podiumCard = page.locator("div", { hasText: "You (Test User)" }).first();
+    const podiumCard = page.getByRole("button", { name: /You \(Test User\)/i });
     await expect(podiumCard).toBeVisible({ timeout: 15000 });
     await expect(podiumCard).toContainText("1 Solved");
+
+    await podiumCard.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Telangana Special");
+    await expect(dialog).toContainText("1 / 2");
+    await expect(dialog).toContainText("100% acc");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toHaveCount(0);
   });
 
   test("360 px mobile layout has no horizontal overflow in light and dark modes", async ({

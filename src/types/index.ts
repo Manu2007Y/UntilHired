@@ -64,6 +64,16 @@ export interface Question {
   sourceLine?: string;
 }
 
+export interface CategoryBreakdownItem {
+  categoryId: string;
+  slug: string;
+  nameEn: string;
+  sortOrder: number;
+  solved: number;
+  total: number;
+  accuracy: number; // 0..100
+}
+
 export interface LeaderboardEntry {
   userId: string;
   username: string;
@@ -71,6 +81,7 @@ export interface LeaderboardEntry {
   solved: number;
   accuracy: number; // 0..100
   streak: number;
+  categoryBreakdown?: CategoryBreakdownItem[];
 }
 
 export interface AttemptRecord {

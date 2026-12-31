@@ -1,5 +1,5 @@
 import { getSupabaseServer } from "@/lib/supabase-server";
-import type { LeaderboardEntry } from "@/types";
+import type { CategoryBreakdownItem, LeaderboardEntry } from "@/types";
 
 /**
  * Returns YYYY-MM-DD in Asia/Kolkata (IST) for a given Date.
@@ -90,26 +90,46 @@ export async function computeLeaderboardAndUserStats(
 }> {
   const supabase = getSupabaseServer();
 
-  const [usersRes, questionsRes, attemptsRes, streakRes] = await Promise.all([
-    supabase.from("users").select("id, username, display_name"),
-    supabase
-      .from("questions")
-      .select("id, answer")
-      .eq("is_deleted", false),
-    supabase
-      .from("attempts")
-      .select("user_id, question_id, chosen_option, created_at")
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("streak_days")
-      .select("user_id, streak_date")
-      .eq("completed", true),
-  ]);
+  const [usersRes, questionsRes, attemptsRes, streakRes, catsRes, subsRes] =
+    await Promise.all([
+      supabase.from("users").select("id, username, display_name"),
+      supabase
+        .from("questions")
+        .select("id, answer, subcategory_id")
+        .eq("is_deleted", false),
+      supabase
+        .from("attempts")
+        .select("user_id, question_id, chosen_option, created_at")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("streak_days")
+        .select("user_id, streak_date")
+        .eq("completed", true),
+      supabase
+        .from("categories")
+        .select("id, slug, name_en, sort_order")
+        .order("sort_order", { ascending: true }),
+      supabase.from("subcategories").select("id, category_id"),
+    ]);
 
   const users = usersRes.data ?? [];
-  const answerMap = new Map(
-    (questionsRes.data ?? []).map((q) => [q.id, q.answer])
+  const subToCat = new Map(
+    (subsRes.data ?? []).map((s) => [s.id, s.category_id])
   );
+  const categories = catsRes.data ?? [];
+  const totalByCat = new Map<string, number>();
+  const questionMeta = new Map<
+    string,
+    { answer: string; categoryId: string | undefined }
+  >();
+
+  for (const q of questionsRes.data ?? []) {
+    const catId = q.subcategory_id ? subToCat.get(q.subcategory_id) : undefined;
+    questionMeta.set(q.id, { answer: q.answer, categoryId: catId });
+    if (catId) {
+      totalByCat.set(catId, (totalByCat.get(catId) ?? 0) + 1);
+    }
+  }
 
   // First attempt per (user_id, question_id) for non-deleted questions
   const firstAttemptByUser = new Map<string, Map<string, string>>();
@@ -130,7 +150,7 @@ export async function computeLeaderboardAndUserStats(
       todayDistinctForCurrentUser.add(a.question_id);
     }
 
-    if (!answerMap.has(a.question_id)) continue; // Ignore deleted questions
+    if (!questionMeta.has(a.question_id)) continue; // Ignore deleted questions
 
     let userMap = firstAttemptByUser.get(a.user_id);
     if (!userMap) {
@@ -153,15 +173,49 @@ export async function computeLeaderboardAndUserStats(
     const firstMap = firstAttemptByUser.get(u.id);
     const solved = firstMap ? firstMap.size : 0;
     let correctFirst = 0;
+    const solvedByCat = new Map<string, number>();
+    const correctByCat = new Map<string, number>();
+
     if (firstMap) {
       for (const [qId, chosen] of firstMap.entries()) {
-        if (answerMap.get(qId) === chosen) {
-          correctFirst += 1;
+        const meta = questionMeta.get(qId);
+        if (!meta) continue;
+        const isCorrect = meta.answer === chosen;
+        if (isCorrect) correctFirst += 1;
+
+        if (meta.categoryId) {
+          solvedByCat.set(
+            meta.categoryId,
+            (solvedByCat.get(meta.categoryId) ?? 0) + 1
+          );
+          if (isCorrect) {
+            correctByCat.set(
+              meta.categoryId,
+              (correctByCat.get(meta.categoryId) ?? 0) + 1
+            );
+          }
         }
       }
     }
     const accuracy = solved > 0 ? Math.round((correctFirst / solved) * 100) : 0;
     const streak = computeCurrentStreak(streakDatesByUser.get(u.id) ?? []);
+
+    const categoryBreakdown: CategoryBreakdownItem[] = categories.map((c) => {
+      const catSolved = solvedByCat.get(c.id) ?? 0;
+      const catCorrect = correctByCat.get(c.id) ?? 0;
+      const catTotal = totalByCat.get(c.id) ?? 0;
+      const catAccuracy =
+        catSolved > 0 ? Math.round((catCorrect / catSolved) * 100) : 0;
+      return {
+        categoryId: c.id,
+        slug: c.slug,
+        nameEn: c.name_en,
+        sortOrder: c.sort_order,
+        solved: catSolved,
+        total: catTotal,
+        accuracy: catAccuracy,
+      };
+    });
 
     return {
       userId: u.id,
@@ -170,6 +224,7 @@ export async function computeLeaderboardAndUserStats(
       solved,
       accuracy,
       streak,
+      categoryBreakdown,
     };
   });
 

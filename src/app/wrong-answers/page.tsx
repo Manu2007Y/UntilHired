@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   Play,
+  Printer,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -361,14 +362,24 @@ export default function WrongAnswersPage() {
         </div>
 
         {visibleItems.length > 0 && !loading && !error && (
-          <button
-            type="button"
-            onClick={() => startReviseAll(visibleItems)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-primary-hover"
-          >
-            <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-            Revise All ({visibleItems.length})
-          </button>
+          <div className="flex items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0F172A] dark:text-slate-200"
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={() => startReviseAll(visibleItems)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-primary-hover"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+              Revise All ({visibleItems.length})
+            </button>
+          </div>
         )}
       </div>
 

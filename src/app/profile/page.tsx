@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Flame, Languages, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Bookmark, Flame, Languages, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
 import { getProfileStatsAction } from "@/app/actions/stats";
 import { useApp, type ThemePreference } from "@/context/app-context";
 import type { Language } from "@/types";
@@ -23,8 +23,16 @@ const LANGUAGE_OPTIONS: { value: Language; label: string; isTelugu?: boolean }[]
 ];
 
 export default function ProfilePage() {
-  const { user, logout, theme, setTheme, language, setLanguage, streakDays } =
-    useApp();
+  const {
+    user,
+    logout,
+    theme,
+    setTheme,
+    language,
+    setLanguage,
+    streakDays,
+    openReportsCount,
+  } = useApp();
   const [stats, setStats] = useState({
     solved: 0,
     accuracy: 0,
@@ -174,6 +182,20 @@ export default function ProfilePage() {
         </div>
       </div>
 
+      {/* Saved Questions Link */}
+      <Link
+        href="/saved"
+        className="mt-4 flex min-h-[54px] items-center justify-between rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-sm transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-[#0F172A] dark:hover:bg-slate-900"
+      >
+        <span className="flex items-center gap-2.5 text-sm font-bold text-slate-900 dark:text-slate-50">
+          <Bookmark className="h-4 w-4 text-primary" aria-hidden="true" />
+          Saved Questions
+        </span>
+        <span className="text-xs font-semibold text-primary dark:text-indigo-400">
+          View
+        </span>
+      </Link>
+
       {/* Admin Panel Link (only shown to admin) */}
       {user.role === "admin" && (
         <Link
@@ -184,6 +206,11 @@ export default function ProfilePage() {
             <p className="flex items-center gap-2 text-sm font-bold text-primary dark:text-indigo-300">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               Open Admin Panel
+              {openReportsCount > 0 && (
+                <span className="rounded-full bg-wrong px-2 py-0.5 text-[11px] font-bold text-white">
+                  {openReportsCount} reports
+                </span>
+              )}
             </p>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
               Manage users, categories, questions, uploads, reports &amp; backup.

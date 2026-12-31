@@ -6,7 +6,7 @@ async function loginAsTestUser(page: Page) {
   await page.goto("/");
   await page.locator("#username-input").fill("  Test_User  ");
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText("Telangana Special")).toBeVisible({
+  await expect(page.getByText("Telangana Special").first()).toBeVisible({
     timeout: 15000,
   });
 }
@@ -182,7 +182,7 @@ test.describe("UntilHired E2E", () => {
     await assertNoOverflow();
 
     await page.goto("/");
-    await expect(page.getByText("Telangana Special")).toBeVisible({
+    await expect(page.getByText("Telangana Special").first()).toBeVisible({
       timeout: 15000,
     });
     await assertNoOverflow();
@@ -200,7 +200,7 @@ test.describe("UntilHired E2E", () => {
     await assertNoOverflow();
 
     await page.goto("/");
-    await expect(page.getByText("Telangana Special")).toBeVisible({
+    await expect(page.getByText("Telangana Special").first()).toBeVisible({
       timeout: 15000,
     });
     await assertNoOverflow();

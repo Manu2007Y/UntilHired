@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "motion/react";
 import {
   AlertCircle,
   ArrowLeft,
+  Bookmark,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -19,6 +20,7 @@ import {
   reportQuestionAction,
   resetPracticeSetAction,
   submitAnswerAction,
+  toggleBookmarkAction,
 } from "@/app/actions/practice";
 import { useApp } from "@/context/app-context";
 import type { OptionKey } from "@/types";
@@ -33,7 +35,11 @@ export default function PracticePage({
   params: Promise<{ subcategoryId: string }>;
 }) {
   const { subcategoryId } = use(params);
-  const { language, applyHeaderStats } = useApp();
+  const { language, applyHeaderStats, practiceCache, setPracticeCacheEntry } =
+    useApp();
+
+  const cacheKey = `${subcategoryId}-${language}`;
+  const cachedSet = practiceCache[cacheKey];
 
   const [subcategory, setSubcategory] = useState<{
     id: string;
@@ -41,22 +47,34 @@ export default function PracticePage({
     name: string;
     month: number | null;
     year: number | null;
-  } | null>(null);
+  } | null>(cachedSet?.subcategory ?? null);
   const [category, setCategory] = useState<{
     id: string;
     slug: string;
     name_te: string;
     name_en: string;
-  } | null>(null);
-  const [questions, setQuestions] = useState<PracticeQuestionDTO[]>([]);
-  const [reportedIds, setReportedIds] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  } | null>(cachedSet?.category ?? null);
+  const [questions, setQuestions] = useState<PracticeQuestionDTO[]>(
+    cachedSet?.questions ?? []
+  );
+  const [reportedIds, setReportedIds] = useState<string[]>(
+    cachedSet?.reportedIds ?? []
+  );
+  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(
+    cachedSet?.bookmarkedIds ?? []
+  );
+  const [loading, setLoading] = useState(!cachedSet);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(() => {
+    if (!cachedSet) return 0;
+    const idx = cachedSet.questions.findIndex((q) => !q.answered);
+    return idx === -1 ? 0 : idx;
+  });
   const [submitting, setSubmitting] = useState(false);
   const [pendingOption, setPendingOption] = useState<OptionKey | null>(null);
   const submittingRef = useRef(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [saveError, setSaveError] = useState<{
     questionId: string;
     chosen: OptionKey;
@@ -68,26 +86,44 @@ export default function PracticePage({
   const [reportNote, setReportNote] = useState("");
   const [reportSentToast, setReportSentToast] = useState(false);
 
-  const loadSet = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    const res = await getPracticeSetAction(subcategoryId, language);
-    if (!res.ok) {
-      setLoadError(res.error);
+  const loadSet = useCallback(
+    async (opts?: { forceFresh?: boolean }) => {
+      if (!cachedSet || opts?.forceFresh) {
+        setLoading(true);
+      }
+      setLoadError(null);
+      const res = await getPracticeSetAction(subcategoryId, language);
+      if (!res.ok) {
+        if (!cachedSet || opts?.forceFresh) {
+          setLoadError(res.error);
+        }
+        setLoading(false);
+        return;
+      }
+
+      setSubcategory(res.subcategory);
+      setCategory(res.category);
+      setQuestions(res.questions);
+      setReportedIds(res.reportedIds);
+      setBookmarkedIds(res.bookmarkedIds);
+      setSaveError(null);
+
+      setPracticeCacheEntry(cacheKey, {
+        subcategory: res.subcategory,
+        category: res.category,
+        questions: res.questions,
+        reportedIds: res.reportedIds,
+        bookmarkedIds: res.bookmarkedIds,
+      });
+
+      if (!cachedSet || opts?.forceFresh) {
+        const firstUnanswered = res.questions.findIndex((q) => !q.answered);
+        setCurrentIndex(firstUnanswered === -1 ? 0 : firstUnanswered);
+      }
       setLoading(false);
-      return;
-    }
-
-    setSubcategory(res.subcategory);
-    setCategory(res.category);
-    setQuestions(res.questions);
-    setReportedIds(res.reportedIds);
-    setSaveError(null);
-
-    const firstUnanswered = res.questions.findIndex((q) => !q.answered);
-    setCurrentIndex(firstUnanswered === -1 ? 0 : firstUnanswered);
-    setLoading(false);
-  }, [subcategoryId, language]);
+    },
+    [subcategoryId, language, cacheKey, cachedSet, setPracticeCacheEntry]
+  );
 
   useEffect(() => {
     loadSet();
@@ -111,7 +147,7 @@ export default function PracticePage({
         <div className="mt-4 flex justify-center gap-3">
           <button
             type="button"
-            onClick={loadSet}
+            onClick={() => loadSet({ forceFresh: true })}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold dark:border-slate-700"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -151,11 +187,21 @@ export default function PracticePage({
         return;
       }
 
-      setQuestions((prev) =>
-        prev.map((q) =>
+      setQuestions((prev) => {
+        const updated = prev.map((q) =>
           q.id === questionId ? { ...q, answered: res.detail } : q
-        )
-      );
+        );
+        if (subcategory) {
+          setPracticeCacheEntry(cacheKey, {
+            subcategory,
+            category,
+            questions: updated,
+            reportedIds,
+            bookmarkedIds,
+          });
+        }
+        return updated;
+      });
       applyHeaderStats(res.todayCount, res.streakDays);
     } finally {
       submittingRef.current = false;
@@ -175,7 +221,46 @@ export default function PracticePage({
     setResetting(false);
     if (res.ok) {
       setShowResetModal(false);
-      await loadSet();
+      setPracticeCacheEntry(cacheKey, null);
+      await loadSet({ forceFresh: true });
+    }
+  };
+
+  const handleToggleBookmark = async () => {
+    if (!currentQuestion) return;
+    const isSaved = bookmarkedIds.includes(currentQuestion.id);
+    const nextSaved = !isSaved;
+    setBookmarkedIds((prev) =>
+      nextSaved
+        ? [...prev, currentQuestion.id]
+        : prev.filter((id) => id !== currentQuestion.id)
+    );
+    await toggleBookmarkAction(currentQuestion.id, nextSaved);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const touch = e.touches[0];
+    if (touch) {
+      touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 55 || Math.abs(dy) > 40) return;
+
+    if (dx < 0 && currentIndex < questions.length - 1) {
+      setSaveError(null);
+      setCurrentIndex((i) => i + 1);
+    } else if (dx > 0 && currentIndex > 0) {
+      setSaveError(null);
+      setCurrentIndex((i) => i - 1);
     }
   };
 
@@ -282,8 +367,12 @@ export default function PracticePage({
             </div>
           )}
 
-          {/* Question Card */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-6 dark:border-slate-800 dark:bg-[#0F172A]">
+          {/* Question Card (supports horizontal swipe on mobile) */}
+          <div
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-6 dark:border-slate-800 dark:bg-[#0F172A]"
+          >
             <p
               className={cn(
                 "whitespace-pre-line text-[17px] font-semibold leading-relaxed text-slate-900 dark:text-slate-50",
@@ -484,7 +573,29 @@ export default function PracticePage({
               })}
             </div>
 
-            <div className="mt-4 flex items-center justify-center gap-6 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <div className="mt-4 flex items-center justify-center gap-5 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={handleToggleBookmark}
+                className={cn(
+                  "inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold transition-colors",
+                  bookmarkedIds.includes(currentQuestion.id)
+                    ? "text-primary dark:text-indigo-400"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                )}
+              >
+                <Bookmark
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    bookmarkedIds.includes(currentQuestion.id) && "fill-current"
+                  )}
+                  aria-hidden="true"
+                />
+                {bookmarkedIds.includes(currentQuestion.id) ? "Saved" : "Save"}
+              </button>
+
+              <span className="text-slate-300 dark:text-slate-700">•</span>
+
               <button
                 type="button"
                 onClick={() => setShowReportModal(true)}

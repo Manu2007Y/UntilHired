@@ -473,6 +473,34 @@ export async function deleteQuestionAction(questionId: string) {
   return { ok: true };
 }
 
+export async function bulkDeleteQuestionsAction(questionIds: string[]) {
+  await requireAdmin();
+  if (questionIds.length === 0) return { ok: true };
+  const supabase = getSupabaseServer();
+  const { error } = await supabase
+    .from("questions")
+    .update({ is_deleted: true })
+    .in("id", questionIds);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function bulkMoveQuestionsAction(
+  questionIds: string[],
+  targetSubcategoryId: string
+) {
+  await requireAdmin();
+  if (questionIds.length === 0) return { ok: true };
+  const supabase = getSupabaseServer();
+  const { error } = await supabase
+    .from("questions")
+    .update({ subcategory_id: targetSubcategoryId })
+    .in("id", questionIds)
+    .eq("is_deleted", false);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 // ---------------- REPORTS ----------------
 
 export async function resolveReportAction(reportId: string) {

@@ -18,7 +18,12 @@ import type {
   OptionKey,
   SampleUser,
 } from "@/types";
-import type { PublicCategory, PublicSubcategory } from "@/types/practice";
+import type {
+  LastPractisedInfo,
+  PracticeQuestionDTO,
+  PublicCategory,
+  PublicSubcategory,
+} from "@/types/practice";
 
 export type ThemePreference = "light" | "dark";
 
@@ -27,8 +32,29 @@ export interface HomeBundleCache {
   years: number[];
   categories: PublicCategory[];
   subcategoriesByCatId?: Record<string, PublicSubcategory[]>;
+  lastPractised?: LastPractisedInfo | null;
+  openReportsCount?: number;
   leaderboard: LeaderboardEntry[];
   wrongCount: number;
+}
+
+export interface PracticeSetCache {
+  subcategory: {
+    id: string;
+    category_id: string;
+    name: string;
+    month: number | null;
+    year: number | null;
+  };
+  category: {
+    id: string;
+    slug: string;
+    name_te: string;
+    name_en: string;
+  } | null;
+  questions: PracticeQuestionDTO[];
+  reportedIds: string[];
+  bookmarkedIds: string[];
 }
 
 interface AppContextValue {
@@ -48,6 +74,10 @@ interface AppContextValue {
 
   homeCache: HomeBundleCache | null;
   setHomeCache: (cache: HomeBundleCache | null) => void;
+  practiceCache: Record<string, PracticeSetCache>;
+  setPracticeCacheEntry: (key: string, entry: PracticeSetCache | null) => void;
+  openReportsCount: number;
+  setOpenReportsCount: (count: number) => void;
 
   // Displayed answers in practice (cleared on Reset for that subcategory + language)
   displayedAttempts: Record<string, AttemptRecord>;
@@ -81,6 +111,10 @@ export function AppProvider({
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
   const [selectedYear, setSelectedYear] = useState<number>(2026);
   const [homeCache, setHomeCache] = useState<HomeBundleCache | null>(null);
+  const [practiceCache, setPracticeCache] = useState<
+    Record<string, PracticeSetCache>
+  >({});
+  const [openReportsCount, setOpenReportsCount] = useState<number>(0);
 
   const [displayedAttempts, setDisplayedAttempts] = useState<
     Record<string, AttemptRecord>
@@ -105,6 +139,20 @@ export function AppProvider({
     }
   };
 
+  const setPracticeCacheEntry = (
+    key: string,
+    entry: PracticeSetCache | null
+  ) => {
+    setPracticeCache((prev) => {
+      if (!entry) {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      }
+      return { ...prev, [key]: entry };
+    });
+  };
+
   useEffect(() => {
     if (user) {
       setLanguageState(user.preferredLanguage ?? "te");
@@ -112,6 +160,8 @@ export function AppProvider({
       setTodayCount(0);
       setStreakDays(0);
       setHomeCache(null);
+      setPracticeCache({});
+      setOpenReportsCount(0);
     }
   }, [user]);
 
@@ -219,6 +269,10 @@ export function AppProvider({
         setSelectedYear,
         homeCache,
         setHomeCache,
+        practiceCache,
+        setPracticeCacheEntry,
+        openReportsCount,
+        setOpenReportsCount,
         displayedAttempts,
         latestAttempts,
         recordAnswer,

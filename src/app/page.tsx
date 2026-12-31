@@ -5,8 +5,10 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
+  Bookmark,
   CalendarDays,
   Flame,
+  Play,
   RefreshCw,
   Trophy,
 } from "lucide-react";
@@ -15,7 +17,7 @@ import { useApp } from "@/context/app-context";
 import { CategoryIcon } from "@/components/ui/category-icon";
 import { ProgressRing } from "@/components/ui/progress-ring";
 import type { LeaderboardEntry } from "@/types";
-import type { PublicCategory } from "@/types/practice";
+import type { LastPractisedInfo, PublicCategory } from "@/types/practice";
 import { cn, getInitials } from "@/lib/utils";
 
 export default function HomePage() {
@@ -29,6 +31,7 @@ export default function HomePage() {
     homeCache,
     setHomeCache,
     applyHeaderStats,
+    setOpenReportsCount,
   } = useApp();
 
   const cacheKey = `${language}-${selectedYear}`;
@@ -39,6 +42,9 @@ export default function HomePage() {
   );
   const [categories, setCategories] = useState<PublicCategory[]>(
     hasMatchingCache ? homeCache.categories : []
+  );
+  const [lastPractised, setLastPractised] = useState<LastPractisedInfo | null>(
+    hasMatchingCache ? homeCache.lastPractised ?? null : null
   );
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(
     hasMatchingCache ? homeCache.leaderboard : []
@@ -62,20 +68,32 @@ export default function HomePage() {
     } else {
       setYears(res.years);
       setCategories(res.categories);
+      setLastPractised(res.lastPractised);
       setLeaderboard(res.leaderboard);
       setWrongCount(res.wrongCount);
       applyHeaderStats(res.todayCount, res.streakDays);
+      setOpenReportsCount(res.openReportsCount);
       setHomeCache({
         key: cacheKey,
         years: res.years,
         categories: res.categories,
         subcategoriesByCatId: res.subcategoriesByCatId,
+        lastPractised: res.lastPractised,
+        openReportsCount: res.openReportsCount,
         leaderboard: res.leaderboard,
         wrongCount: res.wrongCount,
       });
     }
     setLoading(false);
-  }, [language, selectedYear, cacheKey, hasMatchingCache, applyHeaderStats, setHomeCache]);
+  }, [
+    language,
+    selectedYear,
+    cacheKey,
+    hasMatchingCache,
+    applyHeaderStats,
+    setHomeCache,
+    setOpenReportsCount,
+  ]);
 
   useEffect(() => {
     loadHome();
@@ -127,6 +145,49 @@ export default function HomePage() {
           />
         </div>
       </section>
+
+      {/* Continue Last Practised & Saved Shortcut */}
+      {!loading && (lastPractised || true) && (
+        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+          {lastPractised && (
+            <Link
+              href={`/practice/${lastPractised.subcategoryId}`}
+              className="flex min-h-[56px] items-center justify-between gap-3 rounded-2xl border border-indigo-200/80 bg-primary-soft/50 px-4 py-3 transition-colors hover:bg-primary-soft sm:col-span-8 dark:border-indigo-900/60 dark:bg-indigo-950/30"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-white">
+                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-primary dark:text-indigo-300">
+                    Continue Practising
+                  </p>
+                  <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-50">
+                    {lastPractised.categoryNameEn} ·{" "}
+                    {lastPractised.subcategoryLabel}
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-primary shadow-xs dark:bg-slate-900 dark:text-indigo-300">
+                {lastPractised.solved}/{lastPractised.total}
+              </span>
+            </Link>
+          )}
+          <Link
+            href="/saved"
+            className={cn(
+              "flex min-h-[56px] items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-800 shadow-sm transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-[#0F172A] dark:text-slate-100 dark:hover:bg-slate-900",
+              lastPractised ? "sm:col-span-4" : "sm:col-span-12"
+            )}
+          >
+            <span className="flex items-center gap-2">
+              <Bookmark className="h-4 w-4 text-primary" aria-hidden="true" />
+              Saved Questions
+            </span>
+            <ArrowRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+          </Link>
+        </div>
+      )}
 
       {/* Main Content Grid */}
       <div className="mt-5 grid grid-cols-1 gap-6 md:mt-6 md:grid-cols-12">

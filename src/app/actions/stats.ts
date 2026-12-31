@@ -242,6 +242,93 @@ export async function retryWrongAnswerAction(
   }
 }
 
+export interface SavedQuestionDTO {
+  questionId: string;
+  categoryNameEn: string;
+  subcategoryLabel: string;
+  language: Language;
+  text: string;
+  options: Record<OptionKey, string>;
+  answer: OptionKey;
+  explanation: string;
+  sourceLine: string | null;
+}
+
+export async function getBookmarkedQuestionsAction() {
+  const userId = await getSessionUserIdFromCookie();
+  if (!userId) return { ok: false as const, error: "Not logged in" };
+
+  try {
+    const supabase = getSupabaseServer();
+    const { data: bms, error: bmErr } = await supabase
+      .from("bookmarks")
+      .select("question_id, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+
+    if (bmErr) {
+      return {
+        ok: false as const,
+        error: "Database is unreachable. Tap to retry.",
+      };
+    }
+
+    const qIds = (bms ?? []).map((b) => b.question_id);
+    if (qIds.length === 0) {
+      return { ok: true as const, items: [] as SavedQuestionDTO[] };
+    }
+
+    const [qsRes, subsRes, catsRes] = await Promise.all([
+      supabase
+        .from("questions")
+        .select(
+          "id, subcategory_id, language, text, option_a, option_b, option_c, option_d, answer, explanation, source_line"
+        )
+        .in("id", qIds)
+        .eq("is_deleted", false),
+      supabase.from("subcategories").select("id, category_id, name, year"),
+      supabase.from("categories").select("id, name_en"),
+    ]);
+
+    const qMap = new Map((qsRes.data ?? []).map((q) => [q.id, q]));
+    const subMap = new Map((subsRes.data ?? []).map((s) => [s.id, s]));
+    const catMap = new Map((catsRes.data ?? []).map((c) => [c.id, c]));
+
+    const items: SavedQuestionDTO[] = [];
+    for (const qId of qIds) {
+      const q = qMap.get(qId);
+      if (!q) continue;
+      const sub = subMap.get(q.subcategory_id);
+      const cat = sub ? catMap.get(sub.category_id) : undefined;
+      if (!sub || !cat) continue;
+
+      items.push({
+        questionId: q.id,
+        categoryNameEn: cat.name_en,
+        subcategoryLabel: sub.year ? `${sub.name} ${sub.year}` : sub.name,
+        language: q.language as Language,
+        text: q.text,
+        options: {
+          A: q.option_a,
+          B: q.option_b,
+          C: q.option_c,
+          D: q.option_d,
+        },
+        answer: q.answer as OptionKey,
+        explanation: q.explanation,
+        sourceLine: q.source_line,
+      });
+    }
+
+    return { ok: true as const, items };
+  } catch {
+    return {
+      ok: false as const,
+      error: "Database is unreachable. Tap to retry.",
+    };
+  }
+}
+
 export async function getProfileStatsAction() {
   const user = await getSessionUser();
   if (!user) return { ok: false as const, solved: 0, accuracy: 0, streak: 0 };

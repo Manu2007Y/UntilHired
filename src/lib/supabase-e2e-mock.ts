@@ -11,6 +11,7 @@ interface MockDb {
   attempts: Row[];
   streak_days: Row[];
   reports: Row[];
+  bookmarks: Row[];
   upload_batches: Row[];
 }
 
@@ -95,6 +96,7 @@ function createInitialDb(): MockDb {
     attempts: [],
     streak_days: [],
     reports: [],
+    bookmarks: [],
     upload_batches: [],
   };
 }

@@ -23,7 +23,7 @@ const NAV_ITEMS = [
 ] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, streakDays } = useApp();
+  const { user, streakDays, openReportsCount } = useApp();
   const pathname = usePathname();
 
   if (!user) {
@@ -84,6 +84,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 >
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                   Admin Panel
+                  {openReportsCount > 0 && (
+                    <span className="rounded-full bg-wrong px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      {openReportsCount}
+                    </span>
+                  )}
                 </Link>
               )}
             </nav>

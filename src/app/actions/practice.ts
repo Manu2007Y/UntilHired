@@ -12,6 +12,7 @@ import { getSupabaseServer } from "@/lib/supabase-server";
 import type { Language, LeaderboardEntry, OptionKey } from "@/types";
 import type {
   AnsweredDetail,
+  LastPractisedInfo,
   PracticeQuestionDTO,
   PublicCategory,
   PublicSubcategory,
@@ -30,35 +31,46 @@ export async function getHomeBundleAction(language: Language, year: number) {
 
   try {
     const supabase = getSupabaseServer();
-    const [catsRes, subsRes, qsRes, resetsRes, attemptsRes, usersRes, streakRes] =
-      await Promise.all([
-        supabase
-          .from("categories")
-          .select("id, slug, name_te, name_en, sort_order")
-          .order("sort_order", { ascending: true }),
-        supabase
-          .from("subcategories")
-          .select("id, category_id, name, month, year, sort_order"),
-        supabase
-          .from("questions")
-          .select("id, subcategory_id, language, answer")
-          .eq("is_deleted", false),
-        supabase
-          .from("resets")
-          .select("subcategory_id, reset_at")
-          .eq("user_id", user.id)
-          .eq("language", language)
-          .order("reset_at", { ascending: false }),
-        supabase
-          .from("attempts")
-          .select("user_id, question_id, chosen_option, created_at")
-          .order("created_at", { ascending: true }),
-        supabase.from("users").select("id, username, display_name"),
-        supabase
-          .from("streak_days")
-          .select("user_id, streak_date")
-          .eq("completed", true),
-      ]);
+    const [
+      catsRes,
+      subsRes,
+      qsRes,
+      resetsRes,
+      attemptsRes,
+      usersRes,
+      streakRes,
+      openReportsRes,
+    ] = await Promise.all([
+      supabase
+        .from("categories")
+        .select("id, slug, name_te, name_en, sort_order")
+        .order("sort_order", { ascending: true }),
+      supabase
+        .from("subcategories")
+        .select("id, category_id, name, month, year, sort_order"),
+      supabase
+        .from("questions")
+        .select("id, subcategory_id, language, answer")
+        .eq("is_deleted", false),
+      supabase
+        .from("resets")
+        .select("subcategory_id, reset_at")
+        .eq("user_id", user.id)
+        .eq("language", language)
+        .order("reset_at", { ascending: false }),
+      supabase
+        .from("attempts")
+        .select("user_id, question_id, chosen_option, created_at")
+        .order("created_at", { ascending: true }),
+      supabase.from("users").select("id, username, display_name"),
+      supabase
+        .from("streak_days")
+        .select("user_id, streak_date")
+        .eq("completed", true),
+      user.role === "admin"
+        ? supabase.from("reports").select("id").eq("status", "open")
+        : Promise.resolve({ data: [] as { id: string }[] }),
+    ]);
 
     if (catsRes.error || subsRes.error || qsRes.error) {
       return {
@@ -238,11 +250,48 @@ export async function getHomeBundleAction(language: Language, year: number) {
       streakDatesByUser.get(user.id) ?? []
     );
 
+    // Find the most recently attempted question for this user in the current language & year
+    const qSubAndLang = new Map(
+      (qsRes.data ?? []).map((q) => [
+        q.id,
+        { subcategoryId: q.subcategory_id, language: q.language },
+      ])
+    );
+    const catById = new Map((catsRes.data ?? []).map((c) => [c.id, c]));
+    const subById = new Map(subsForYear.map((s) => [s.id, s]));
+
+    let lastPractised: LastPractisedInfo | null = null;
+    const attList = attemptsRes.data ?? [];
+    for (let i = attList.length - 1; i >= 0; i -= 1) {
+      const a = attList[i];
+      if (a.user_id !== user.id) continue;
+      const meta = qSubAndLang.get(a.question_id);
+      if (!meta || meta.language !== language) continue;
+      const sub = subById.get(meta.subcategoryId);
+      if (!sub) continue;
+      const cat = catById.get(sub.category_id);
+      if (!cat) continue;
+      const total = totalBySub.get(sub.id) ?? 0;
+      if (total === 0) continue;
+      lastPractised = {
+        subcategoryId: sub.id,
+        subcategoryLabel: sub.year ? `${sub.name} ${sub.year}` : sub.name,
+        categoryNameEn: cat.name_en,
+        solved: solvedBySub.get(sub.id) ?? 0,
+        total,
+      };
+      break;
+    }
+
+    const openReportsCount = (openReportsRes.data ?? []).length;
+
     return {
       ok: true as const,
       years,
       categories,
       subcategoriesByCatId,
+      lastPractised,
+      openReportsCount,
       leaderboard,
       wrongCount,
       todayCount: todayDistinctForUser.size,
@@ -490,73 +539,74 @@ export async function getPracticeSetAction(
   subcategoryId: string,
   language: Language
 ) {
-  const user = await getSessionUser();
-  if (!user) return { ok: false as const, error: "Not logged in" };
+  const userId = await getSessionUserIdFromCookie();
+  if (!userId) return { ok: false as const, error: "Not logged in" };
 
   try {
     const supabase = getSupabaseServer();
-    const { data: sub, error: subErr } = await supabase
-      .from("subcategories")
-      .select("id, category_id, name, month, year")
-      .eq("id", subcategoryId)
-      .maybeSingle();
+    const [subRes, catsRes, qsRes, resetRes, reportsRes, bookmarksRes, attemptsRes] =
+      await Promise.all([
+        supabase
+          .from("subcategories")
+          .select("id, category_id, name, month, year")
+          .eq("id", subcategoryId)
+          .maybeSingle(),
+        supabase.from("categories").select("id, slug, name_te, name_en"),
+        supabase
+          .from("questions")
+          .select(
+            "id, subcategory_id, language, text, option_a, option_b, option_c, option_d, answer, explanation, source_line"
+          )
+          .eq("subcategory_id", subcategoryId)
+          .eq("language", language)
+          .eq("is_deleted", false)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true }),
+        supabase
+          .from("resets")
+          .select("reset_at")
+          .eq("user_id", userId)
+          .eq("subcategory_id", subcategoryId)
+          .eq("language", language)
+          .order("reset_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from("reports")
+          .select("question_id")
+          .eq("user_id", userId),
+        supabase
+          .from("bookmarks")
+          .select("question_id")
+          .eq("user_id", userId),
+        supabase
+          .from("attempts")
+          .select("question_id, chosen_option, created_at")
+          .eq("user_id", userId)
+          .order("created_at", { ascending: true }),
+      ]);
 
-    if (subErr || !sub) {
+    const sub = subRes.data;
+    if (subRes.error || !sub) {
       return { ok: false as const, error: "Practice set not found" };
     }
 
-    const [catRes, qsRes, resetRes, reportsRes] = await Promise.all([
-      supabase
-        .from("categories")
-        .select("id, slug, name_te, name_en")
-        .eq("id", sub.category_id)
-        .single(),
-      supabase
-        .from("questions")
-        .select(
-          "id, subcategory_id, language, text, option_a, option_b, option_c, option_d, answer, explanation, source_line"
-        )
-        .eq("subcategory_id", subcategoryId)
-        .eq("language", language)
-        .eq("is_deleted", false)
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true }),
-      supabase
-        .from("resets")
-        .select("reset_at")
-        .eq("user_id", user.id)
-        .eq("subcategory_id", subcategoryId)
-        .eq("language", language)
-        .order("reset_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from("reports")
-        .select("question_id")
-        .eq("user_id", user.id),
-    ]);
+    const cat =
+      (catsRes.data ?? []).find((c) => c.id === sub.category_id) ?? null;
 
     const resetTs = resetRes.data?.reset_at
       ? new Date(resetRes.data.reset_at).getTime()
       : 0;
 
     const qList = qsRes.data ?? [];
-    const qIds = qList.map((q) => q.id);
+    const qIdSet = new Set(qList.map((q) => q.id));
 
     const attemptsMap = new Map<string, OptionKey>();
-    if (qIds.length > 0) {
-      const { data: attemptsData } = await supabase
-        .from("attempts")
-        .select("question_id, chosen_option, created_at")
-        .eq("user_id", user.id)
-        .in("question_id", qIds)
-        .order("created_at", { ascending: true });
-
-      for (const a of attemptsData ?? []) {
-        const ts = new Date(a.created_at).getTime();
-        if (ts > resetTs && !attemptsMap.has(a.question_id)) {
-          attemptsMap.set(a.question_id, a.chosen_option as OptionKey);
-        }
+    for (const a of attemptsRes.data ?? []) {
+      if (!qIdSet.has(a.question_id)) continue;
+      const ts = new Date(a.created_at).getTime();
+      if (ts > resetTs && !attemptsMap.has(a.question_id)) {
+        attemptsMap.set(a.question_id, a.chosen_option as OptionKey);
       }
     }
 
@@ -590,13 +640,15 @@ export async function getPracticeSetAction(
     });
 
     const reportedIds = (reportsRes.data ?? []).map((r) => r.question_id);
+    const bookmarkedIds = (bookmarksRes.data ?? []).map((b) => b.question_id);
 
     return {
       ok: true as const,
       subcategory: sub,
-      category: catRes.data,
+      category: cat,
       questions,
       reportedIds,
+      bookmarkedIds,
     };
   } catch {
     return {
@@ -805,6 +857,37 @@ export async function resetPracticeSetAction(
     return { ok: true };
   } catch {
     return { ok: false, error: "Could not reset. Try again." };
+  }
+}
+
+export async function toggleBookmarkAction(
+  questionId: string,
+  bookmarked: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  const userId = await getSessionUserIdFromCookie();
+  if (!userId) return { ok: false, error: "Please log in again." };
+
+  try {
+    const supabase = getSupabaseServer();
+    if (bookmarked) {
+      const { error } = await supabase
+        .from("bookmarks")
+        .upsert(
+          { user_id: userId, question_id: questionId },
+          { onConflict: "user_id,question_id" }
+        );
+      if (error) return { ok: false, error: "Could not save bookmark." };
+    } else {
+      const { error } = await supabase
+        .from("bookmarks")
+        .delete()
+        .eq("user_id", userId)
+        .eq("question_id", questionId);
+      if (error) return { ok: false, error: "Could not remove bookmark." };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not update bookmark." };
   }
 }
 

@@ -44,6 +44,14 @@ export interface AnsweredDetail {
   sourceLine: string | null;
 }
 
+export interface LastPractisedInfo {
+  subcategoryId: string;
+  subcategoryLabel: string;
+  categoryNameEn: string;
+  solved: number;
+  total: number;
+}
+
 export interface PracticeQuestionDTO {
   id: string;
   subcategoryId: string;

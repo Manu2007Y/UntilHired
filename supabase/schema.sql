@@ -113,6 +113,18 @@ CREATE TABLE IF NOT EXISTS reports (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- 10. Bookmarks
+CREATE TABLE IF NOT EXISTS bookmarks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  question_id uuid NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, question_id)
+);
+
+CREATE INDEX IF NOT EXISTS bookmarks_user_created_idx
+  ON bookmarks (user_id, created_at DESC);
+
 -- Enable Row Level Security with NO public access (server-only access via service_role)
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE categories ENABLE ROW LEVEL SECURITY;
@@ -123,6 +135,7 @@ ALTER TABLE attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE streak_days ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bookmarks ENABLE ROW LEVEL SECURITY;
 
 -- Grant server-side service_role access (anon/authenticated remain blocked)
 GRANT USAGE ON SCHEMA public TO service_role;
